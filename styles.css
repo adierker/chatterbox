@@ -776,3 +776,15 @@
 	white-space: pre-wrap;
 	overflow-wrap: anywhere;
 }
+
+/* Why a reply stopped early. Flagged rather than muted: it is the difference
+   between the model having finished and the reply having been cut off. */
+.chatterbox-finish {
+	margin-top: var(--size-4-2);
+	padding: var(--size-4-1) var(--size-4-2);
+	border-left: 2px solid var(--text-warning);
+	border-radius: var(--radius-s);
+	background-color: var(--background-modifier-hover);
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}

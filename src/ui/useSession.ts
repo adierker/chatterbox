@@ -13,6 +13,7 @@ import {
 	appendMessage,
 	appendReasoning,
 	createMessage,
+	setFinish,
 } from '../messages';
 import {
 	UnavailableNote,
@@ -350,11 +351,14 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 					webMaxResults: plugin.settings.webSearchResults,
 					signal: controller.signal,
 				})) {
-					update((previous) =>
-						delta.kind === 'reasoning'
+					update((previous) => {
+						if (delta.kind === 'finish') {
+							return setFinish(previous, assistant.id, delta);
+						}
+						return delta.kind === 'reasoning'
 							? appendReasoning(previous, assistant.id, delta.text)
-							: appendContent(previous, assistant.id, delta.text),
-					);
+							: appendContent(previous, assistant.id, delta.text);
+					});
 				}
 
 				await persist();

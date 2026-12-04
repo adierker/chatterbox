@@ -286,3 +286,30 @@ describe('extractDeltas', () => {
 		assert.throws(() => extractDeltas('<html>502</html>'), /Unreadable/);
 	});
 });
+
+describe('why a reply ended', () => {
+	it('reports a finish reason, keeping the text of its chunk', () => {
+		const payload =
+			'{"choices":[{"delta":{"content":"end."},"finish_reason":"length"}]}';
+		assert.deepEqual(extractDeltas(payload), [
+			{ kind: 'content', text: 'end.' },
+			{ kind: 'finish', reason: 'length', native: null },
+		]);
+	});
+
+	it('keeps the upstream provider wording alongside', () => {
+		const payload =
+			'{"choices":[{"delta":{},"finish_reason":"content_filter","native_finish_reason":"SAFETY"}]}';
+		assert.deepEqual(extractDeltas(payload), [
+			{ kind: 'finish', reason: 'content_filter', native: 'SAFETY' },
+		]);
+	});
+
+	it('stays quiet while finish_reason is still null', () => {
+		const payload =
+			'{"choices":[{"delta":{"content":"mid"},"finish_reason":null}]}';
+		assert.deepEqual(extractDeltas(payload), [
+			{ kind: 'content', text: 'mid' },
+		]);
+	});
+});

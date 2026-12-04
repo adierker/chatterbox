@@ -49,6 +49,21 @@ export function appendContent(
 	);
 }
 
+/**
+ * Records why generation stopped. A natural end is not worth saying, so only
+ * an early one is kept.
+ */
+export function setFinish(
+	messages: readonly ChatMessage[],
+	id: string,
+	finish: { reason: string; native: string | null },
+): ChatMessage[] {
+	if (finish.reason === 'stop') return messages as ChatMessage[];
+	return messages.map((message) =>
+		message.id === id ? { ...message, finish } : message,
+	);
+}
+
 /** Appends streamed thinking to one message, identified by id. */
 export function appendReasoning(
 	messages: readonly ChatMessage[],

@@ -56,6 +56,13 @@ export interface ChatMessage {
 	 */
 	reasoning?: string;
 	/**
+	 * Why generation stopped, when it stopped for any reason but reaching a
+	 * natural end. In memory only, like `reasoning`: it describes this
+	 * request, not the text, and a reply that stopped early is something to
+	 * see now and act on, not a permanent property of the transcript.
+	 */
+	finish?: { reason: string; native: string | null };
+	/**
 	 * Parameters in effect when this text was produced. Stamped per message so
 	 * changing settings mid-chat does not rewrite the history of what actually
 	 * generated the earlier responses (SPEC §10 Q6).

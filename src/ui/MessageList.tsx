@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Notice } from 'obsidian';
 import type ChatterboxPlugin from '../main';
 import { ChatMessage, ChatParameters } from '../types';
+import { INCOMPLETE } from '../openrouter';
 import { MarkdownContent } from './MarkdownContent';
 import { MessageEditor } from './MessageEditor';
 import { Icon } from './Icon';
@@ -150,6 +151,9 @@ export function MessageList({
 								streaming={message.id === streamingId}
 							/>
 							{message.id !== streamingId && (
+								<Finish finish={message.finish} />
+							)}
+							{message.id !== streamingId && (
 								<div className="chatterbox-message-actions">
 									<CopyButton text={message.content} />
 									<button
@@ -268,6 +272,37 @@ function Waiting() {
 		<span className="chatterbox-waiting">
 			{seconds < 2 ? '…' : `… ${String(seconds)}s`}
 		</span>
+	);
+}
+
+/** Plain words for why a reply stopped early, with the raw code kept. */
+function finishText(reason: string, native: string | null): string {
+	const detail = native !== null && native !== reason ? ` (${native})` : '';
+
+	switch (reason) {
+		case INCOMPLETE:
+			return 'The connection closed before the reply finished. Nothing said why — the text above is as far as it got.';
+		case 'length':
+			return `Stopped at the token limit — raise it in the gear panel to continue${detail}.`;
+		case 'content_filter':
+			return `The provider stopped this reply${detail}. Try another provider, or block this one in settings.`;
+		case 'error':
+			return `The provider reported an error mid-reply${detail}.`;
+		default:
+			return `Stopped early: ${reason}${detail}.`;
+	}
+}
+
+function Finish({
+	finish,
+}: {
+	finish: { reason: string; native: string | null } | undefined;
+}) {
+	if (finish === undefined) return null;
+	return (
+		<div className="chatterbox-finish">
+			{finishText(finish.reason, finish.native)}
+		</div>
 	);
 }
 

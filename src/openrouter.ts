@@ -129,10 +129,18 @@ export function parseSseBuffer(buffer: string): SseParseResult {
 }
 
 /** One piece of a reply: either the answer itself or the thinking behind it. */
-export interface StreamDelta {
-	kind: 'content' | 'reasoning';
-	text: string;
-}
+/**
+ * A piece of a reply, or the reason it ended. Without the ending, a reply cut
+ * short by a token cap, by a provider's filter, or by a connection that simply
+ * died all render identically: text that stops.
+ */
+export type StreamDelta =
+	| { kind: 'content'; text: string }
+	| { kind: 'reasoning'; text: string }
+	| { kind: 'finish'; reason: string; native: string | null };
+
+/** OpenRouter sent no ending at all — the stream died mid-reply. */
+export const INCOMPLETE = 'incomplete';
 
 interface ReasoningDetail {
 	type?: string;
@@ -147,6 +155,9 @@ interface StreamChunk {
 			reasoning?: string;
 			reasoning_details?: ReasoningDetail[];
 		};
+		finish_reason?: string | null;
+		/** The upstream provider's own wording, e.g. Google's "SAFETY". */
+		native_finish_reason?: string | null;
 	}[];
 	error?: { message?: string };
 }
@@ -171,10 +182,11 @@ export function extractDeltas(payload: string): StreamDelta[] {
 		throw new Error(chunk.error.message ?? 'Unknown OpenRouter stream error');
 	}
 
-	const delta = chunk.choices?.[0]?.delta;
-	if (!delta) return [];
+	const choice = chunk.choices?.[0];
+	if (!choice) return [];
 
 	const deltas: StreamDelta[] = [];
+	const delta = choice.delta ?? {};
 
 	// reasoning_details is the current field and reasoning the legacy one. The
 	// fallback turns on when the details yield no text — not merely when the
@@ -199,6 +211,19 @@ export function extractDeltas(payload: string): StreamDelta[] {
 
 	if (delta.content !== undefined && delta.content !== '') {
 		deltas.push({ kind: 'content', text: delta.content });
+	}
+
+	// Last, so the text of the chunk carrying it is kept.
+	if (
+		choice.finish_reason !== undefined &&
+		choice.finish_reason !== null &&
+		choice.finish_reason !== ''
+	) {
+		deltas.push({
+			kind: 'finish',
+			reason: choice.finish_reason,
+			native: choice.native_finish_reason ?? null,
+		});
 	}
 
 	return deltas;
@@ -259,8 +284,14 @@ export async function* streamCompletion(
 	const decoder = new TextDecoder();
 	let buffer = '';
 
+	// A stream that just stops is indistinguishable from one that finished,
+	// unless we insist on being told. OpenRouter ends a healthy reply with
+	// [DONE], and a provider states a finish_reason; neither arriving means
+	// the connection died with the reply half-written.
+	let ended = false;
+
 	try {
-		for (;;) {
+		reading: for (;;) {
 			const { done, value } = await reader.read();
 			if (done) break;
 
@@ -269,9 +300,19 @@ export async function* streamCompletion(
 			buffer = rest;
 
 			for (const payload of events) {
-				if (payload === '[DONE]') return;
-				yield* extractDeltas(payload);
+				if (payload === '[DONE]') {
+					ended = true;
+					break reading;
+				}
+				for (const delta of extractDeltas(payload)) {
+					if (delta.kind === 'finish') ended = true;
+					yield delta;
+				}
 			}
+		}
+
+		if (!ended) {
+			yield { kind: 'finish', reason: INCOMPLETE, native: null };
 		}
 	} finally {
 		reader.releaseLock();
