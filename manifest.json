@@ -1,0 +1,10 @@
+{
+	"id": "chatterbox",
+	"name": "Chatterbox",
+	"version": "0.7.0",
+	"minAppVersion": "1.7.2",
+	"description": "A minimal AI chat panel with explicit context attachment and non-destructive editing.",
+	"author": "adierker",
+	"authorUrl": "https://github.com/adierker",
+	"isDesktopOnly": false
+}
