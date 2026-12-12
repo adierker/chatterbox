@@ -1,9 +1,17 @@
-import { ItemView, Platform, TFile, WorkspaceLeaf, setIcon } from 'obsidian';
+import {
+	ItemView,
+	Platform,
+	Scope,
+	TFile,
+	WorkspaceLeaf,
+	setIcon,
+} from 'obsidian';
 import { StrictMode } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import type ChatterboxPlugin from './main';
 import { ChatPanel } from './ui/ChatPanel';
 import { ObsidianProvider } from './ui/ObsidianContext';
+import type { NavTarget } from './ui/ChatNavigation';
 
 export const CHATTERBOX_VIEW_TYPE = 'chatterbox-panel';
 
@@ -16,6 +24,8 @@ export interface PanelActions {
 	stop: () => boolean;
 	newChat: () => void;
 	toggleStar: () => boolean;
+	openFind: () => boolean;
+	navigate: (target: NavTarget) => boolean;
 	/** Stars any chat, routing the one open here through the session. */
 	star: (file: TFile, starred: boolean) => Promise<void>;
 }
@@ -125,6 +135,14 @@ export class ChatterboxView extends ItemView {
 		// for exactly this reason, which is why notes are selectable and this
 		// panel was not.
 		this.contentEl.dataset.ignoreSwipe = 'true';
+
+		// Cmd/Ctrl+F while this panel has focus finds within the chat, the way
+		// it finds within a note when a note has focus.
+		this.scope = new Scope(this.app.scope);
+		this.scope.register(['Mod'], 'f', () => {
+			this.actions?.openFind();
+			return false;
+		});
 
 		// Also re-run on layout change: the button belongs to whichever drawer
 		// currently holds this leaf, so moving between sidebars, a tab, or a

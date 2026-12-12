@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+	STEP_PADDING,
+	findOccurrences,
+	nextStop,
+	previousStop,
+} from './navigation';
+
+const TOPS = [0, 400, 1200, 2000];
+
+describe('previousStop', () => {
+	it('goes to the closest message starting above the view', () => {
+		assert.equal(previousStop(TOPS, 1500), 1200 - STEP_PADDING);
+	});
+
+	it('skips the message it just landed on', () => {
+		const landed = 1200 - STEP_PADDING;
+		assert.equal(previousStop(TOPS, landed), 400 - STEP_PADDING);
+	});
+
+	it('is null at the top', () => {
+		assert.equal(previousStop(TOPS, 0), null);
+	});
+
+	it('never scrolls above the start', () => {
+		assert.equal(previousStop([4], 300), 0);
+	});
+});
+
+describe('nextStop', () => {
+	it('goes to the closest message starting below the view', () => {
+		assert.equal(nextStop(TOPS, 500, 3000), 1200 - STEP_PADDING);
+	});
+
+	it('skips the message it just landed on', () => {
+		const landed = 1200 - STEP_PADDING;
+		assert.equal(nextStop(TOPS, landed, 3000), 2000 - STEP_PADDING);
+	});
+
+	it('is null once the view is as low as it goes', () => {
+		assert.equal(nextStop(TOPS, 1800, 1800), null);
+	});
+
+	it('stops at the bottom rather than past it', () => {
+		assert.equal(nextStop(TOPS, 1300, 1500), 1500);
+	});
+
+	it('is null below the last message', () => {
+		assert.equal(nextStop(TOPS, 2100, 3000), null);
+	});
+});
+
+describe('findOccurrences', () => {
+	it('finds every match, ignoring case', () => {
+		assert.deepEqual(findOccurrences('The cat saw the Cat', 'cat'), [4, 16]);
+	});
+
+	it('does not overlap matches', () => {
+		assert.deepEqual(findOccurrences('aaaa', 'aa'), [0, 2]);
+	});
+
+	it('finds nothing for an empty query', () => {
+		assert.deepEqual(findOccurrences('anything', ''), []);
+	});
+
+	it('keeps offsets right when lowercasing would change the length', () => {
+		const text = 'İstanbul and more';
+		assert.deepEqual(findOccurrences(text, 'more'), [13]);
+	});
+});

@@ -1,4 +1,4 @@
-import { DragEvent, useCallback, useEffect, useState } from 'react';
+import { DragEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Notice, Platform, TFile } from 'obsidian';
 import type ChatterboxPlugin from '../main';
 import type { ChatterboxView } from '../view';
@@ -9,6 +9,7 @@ import { resolveDrop } from '../vault';
 import { useSession } from './useSession';
 import { ControlBar, Drawer } from './ControlBar';
 import { Icon } from './Icon';
+import type { ChatNav } from './ChatNavigation';
 import { MessageList } from './MessageList';
 import { Composer } from './Composer';
 
@@ -24,6 +25,18 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 	const [drawer, setDrawer] = useState<Drawer>(null);
 	const inWindow = plugin.panelPlacement() === 'window';
 	const [editingId, setEditingId] = useState<string | null>(null);
+	const [findOpen, setFindOpen] = useState(false);
+	const [findRequest, setFindRequest] = useState(0);
+	const navRef = useRef<ChatNav | null>(null);
+
+	const openFind = useCallback(() => {
+		setFindOpen(true);
+		setFindRequest((request) => request + 1);
+		return true;
+	}, []);
+	const closeFind = useCallback(() => {
+		setFindOpen(false);
+	}, []);
 	const streaming = session.streamingId !== null;
 
 	// Typing is the main event; an open drawer gets out of the way for it.
@@ -119,8 +132,10 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 				return true;
 			},
 			star: starFromHistory,
+			openFind,
+			navigate: (target) => navRef.current?.[target]() ?? false,
 		});
-	}, [view, session, loadChat, starFromHistory]);
+	}, [view, session, loadChat, starFromHistory, openFind]);
 
 	const openPicker = useCallback(() => {
 		new FilePickerModal(
@@ -221,6 +236,17 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 					)}
 				</span>
 
+				{session.messages.length > 0 && (
+					<button
+						className="chatterbox-header-button"
+						aria-label="Find in this chat"
+						title="Find in this chat"
+						onClick={openFind}
+					>
+						<Icon name="search" fallback="⌕" />
+					</button>
+				)}
+
 				{session.file !== null && (
 					<button
 						className={`chatterbox-star${session.starred ? ' is-starred' : ''}`}
@@ -274,6 +300,10 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 				model={session.model}
 				parameters={session.parameters}
 				onRewind={session.rewind}
+				navRef={navRef}
+				findOpen={findOpen}
+				findRequest={findRequest}
+				onFindClose={closeFind}
 			/>
 
 			<ControlBar

@@ -128,7 +128,8 @@
 	fill: currentColor;
 }
 
-/* The star sits beside the placement button and borrows its look. */
+/* The header's small buttons borrow the placement button's look. */
+.chatterbox-header-button,
 .chatterbox-star {
 	flex-shrink: 0;
 	padding: var(--size-2-2) var(--size-4-1);
@@ -140,6 +141,7 @@
 	--icon-stroke: var(--icon-s-stroke-width);
 }
 
+.chatterbox-header-button:hover,
 .chatterbox-star:hover {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
@@ -591,13 +593,35 @@
 	min-height: 0;
 }
 
-/* Round and icon-only, tucked into the corner: it is a way back to the bottom,
-   not a thing to read. Kept clear of the scrollbar gutter on the right. */
-.chatterbox-jump {
+/* Round and icon-only, stacked in the corner: ways around the conversation,
+   not things to read. Kept clear of the scrollbar gutter on the right. Faint
+   until the conversation is hovered, so it does not pull at the eye while
+   reading; touch has no hover, so it is simply shown there. */
+.chatterbox-nav {
 	position: absolute;
 	bottom: var(--size-4-3);
 	right: var(--size-4-3);
 	z-index: 1;
+	display: flex;
+	flex-direction: column;
+	gap: var(--size-2-2);
+	opacity: 0.35;
+	transition: opacity 120ms ease-in-out;
+}
+
+.chatterbox-message-area:hover .chatterbox-nav,
+.chatterbox-nav:focus-within,
+.is-mobile .chatterbox-nav {
+	opacity: 1;
+}
+
+/* Typing on a phone leaves the conversation a sliver above the keyboard, and
+   the stack would cover most of it. */
+.is-mobile .chatterbox-panel:has(textarea:focus, input:focus) .chatterbox-nav {
+	display: none;
+}
+
+.chatterbox-nav-button {
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -607,6 +631,49 @@
 	border-radius: 50%;
 	box-shadow: var(--shadow-s);
 	cursor: pointer;
+}
+
+.chatterbox-find {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	padding-bottom: var(--size-4-2);
+	--icon-size: var(--icon-s);
+}
+
+.chatterbox-find-input {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.chatterbox-find-count {
+	flex-shrink: 0;
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+}
+
+.chatterbox-find button {
+	flex-shrink: 0;
+	padding: var(--size-2-2) var(--size-4-1);
+	background: none;
+	box-shadow: none;
+	color: var(--text-muted);
+	cursor: pointer;
+}
+
+.chatterbox-find button:hover:not(:disabled) {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+::highlight(chatterbox-find) {
+	background-color: var(--text-highlight-bg);
+}
+
+::highlight(chatterbox-find-current) {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
 }
 
 /* Obsidian's own chrome eats more of the screen on a phone, so the panel

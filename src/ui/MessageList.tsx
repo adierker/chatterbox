@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import {
+	RefObject,
+	useCallback,
+	useEffect,
+	useRef,
+	useState,
+} from 'react';
 import { Notice } from 'obsidian';
 import type ChatterboxPlugin from '../main';
 import { ChatMessage, ChatParameters } from '../types';
@@ -7,6 +13,13 @@ import { MarkdownContent } from './MarkdownContent';
 import { MessageEditor } from './MessageEditor';
 import { Icon } from './Icon';
 import type { RewindRequest } from './useSession';
+import {
+	ChatNav,
+	FindBar,
+	NavStack,
+	navMoves,
+	useNavStops,
+} from './ChatNavigation';
 
 interface MessageListProps {
 	plugin: ChatterboxPlugin;
@@ -18,6 +31,12 @@ interface MessageListProps {
 	model: string;
 	parameters: ChatParameters;
 	onRewind: (request: RewindRequest) => void;
+	/** Filled in here so the panel's commands can move the view. */
+	navRef: RefObject<ChatNav | null>;
+	findOpen: boolean;
+	/** Changes on every request to open find. */
+	findRequest: number;
+	onFindClose: () => void;
 }
 
 export function MessageList({
@@ -29,8 +48,19 @@ export function MessageList({
 	model,
 	parameters,
 	onRewind,
+	navRef,
+	findOpen,
+	findRequest,
+	onFindClose,
 }: MessageListProps) {
-	const scrollRef = useRef<HTMLDivElement>(null);
+	const scrollRef = useRef<HTMLDivElement | null>(null);
+	// The same element as state, so the observers below attach when the list
+	// first appears — an empty chat renders no scroll container at all.
+	const [scrollEl, setScrollEl] = useState<HTMLDivElement | null>(null);
+	const attachScroll = useCallback((element: HTMLDivElement | null) => {
+		scrollRef.current = element;
+		setScrollEl(element);
+	}, []);
 	// Whether the view is following the bottom. A ref as well as state because
 	// the scroll effect reads it without wanting to re-run when it changes.
 	const followingRef = useRef(true);
@@ -43,6 +73,8 @@ export function MessageList({
 		setFollowing(value);
 	};
 
+	const { stops, refresh } = useNavStops(scrollEl);
+
 	/**
 	 * Follow new output only while the reader is already at the bottom. A long
 	 * reply should be readable from the top while the rest of it streams in,
@@ -53,6 +85,7 @@ export function MessageList({
 		if (!element) return;
 
 		setFollow(distanceFromBottom(element) < FOLLOW_SLACK);
+		refresh();
 	};
 
 	useEffect(() => {
@@ -77,6 +110,24 @@ export function MessageList({
 		}
 	}, [messages, editingId, onEditingChange]);
 
+	const jumpToLatest = () => {
+		const element = scrollRef.current;
+		if (!element) return;
+		element.scrollTop = element.scrollHeight;
+		setFollow(true);
+	};
+	const moves = navMoves(scrollEl, jumpToLatest);
+
+	useEffect(() => {
+		navRef.current = moves;
+	});
+	useEffect(
+		() => () => {
+			navRef.current = null;
+		},
+		[navRef],
+	);
+
 	if (messages.length === 0) {
 		return (
 			<div className="chatterbox-messages chatterbox-empty">
@@ -85,18 +136,18 @@ export function MessageList({
 		);
 	}
 
-	const jumpToLatest = () => {
-		const element = scrollRef.current;
-		if (!element) return;
-		element.scrollTop = element.scrollHeight;
-		setFollow(true);
-	};
-
 	return (
 		<div className="chatterbox-message-area">
+			{findOpen && (
+				<FindBar
+					container={scrollEl}
+					request={findRequest}
+					onClose={onFindClose}
+				/>
+			)}
 			<div
 				className="chatterbox-messages"
-				ref={scrollRef}
+				ref={attachScroll}
 				onScroll={onScroll}
 			>
 			{messages.map((message) => (
@@ -190,16 +241,7 @@ export function MessageList({
 			))}
 			</div>
 
-			{!following && (
-				<button
-					className="chatterbox-jump"
-					onClick={jumpToLatest}
-					aria-label="Jump to latest"
-					title="Jump to latest"
-				>
-					<Icon name="chevron-down" fallback="↓" />
-				</button>
-			)}
+			<NavStack stops={stops} atBottom={following} moves={moves} />
 		</div>
 	);
 }

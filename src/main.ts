@@ -104,6 +104,29 @@ export default class ChatterboxPlugin extends Plugin {
 			'Edit my last message',
 			(actions) => actions.editLastMessage(),
 		);
+		this.addPanelCommand('find-in-chat', 'Find in this chat', (actions) =>
+			actions.openFind(),
+		);
+		this.addPanelCommand(
+			'scroll-to-top',
+			'Scroll to the top of the chat',
+			(actions) => actions.navigate('top'),
+		);
+		this.addPanelCommand(
+			'scroll-to-latest',
+			'Scroll to the latest message',
+			(actions) => actions.navigate('bottom'),
+		);
+		this.addPanelCommand(
+			'previous-own-message',
+			'Go to the previous message I sent',
+			(actions) => actions.navigate('previous'),
+		);
+		this.addPanelCommand(
+			'next-own-message',
+			'Go to the next message I sent',
+			(actions) => actions.navigate('next'),
+		);
 		this.addPanelCommand('toggle-star', 'Star or unstar this chat', (actions) =>
 			actions.toggleStar(),
 		);
