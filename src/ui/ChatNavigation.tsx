@@ -134,8 +134,10 @@ export function navMoves(
 }
 
 /**
- * Round buttons in the corner of the conversation. Each one shows only when
- * it can move the view, so a chat that fits on screen shows none.
+ * Round buttons in the corner of the conversation, always all four and always
+ * in the same places. One that cannot move the view is disabled rather than
+ * hidden: hiding it shifted the others into its spot, so a repeated tap at the
+ * end of the list landed on a different button.
  */
 export function NavStack({
 	stops,
@@ -146,31 +148,28 @@ export function NavStack({
 	atBottom: boolean;
 	moves: ChatNav;
 }) {
-	const buttons: { show: boolean; label: string; icon: string; fallback: string; move: () => boolean }[] = [
-		{ show: stops.top, label: 'Scroll to the top', icon: 'chevrons-up', fallback: '⇈', move: moves.top },
-		{ show: stops.previous, label: 'Previous message you sent', icon: 'chevron-up', fallback: '↑', move: moves.previous },
-		{ show: stops.next, label: 'Next message you sent', icon: 'chevron-down', fallback: '↓', move: moves.next },
-		{ show: !atBottom, label: 'Jump to latest', icon: 'chevrons-down', fallback: '⇊', move: moves.bottom },
+	const buttons: { enabled: boolean; label: string; icon: string; fallback: string; move: () => boolean }[] = [
+		{ enabled: stops.top, label: 'Scroll to the top', icon: 'chevrons-up', fallback: '⇈', move: moves.top },
+		{ enabled: stops.previous, label: 'Previous message you sent', icon: 'chevron-up', fallback: '↑', move: moves.previous },
+		{ enabled: stops.next, label: 'Next message you sent', icon: 'chevron-down', fallback: '↓', move: moves.next },
+		{ enabled: !atBottom, label: 'Jump to latest', icon: 'chevrons-down', fallback: '⇊', move: moves.bottom },
 	];
-	if (!buttons.some((button) => button.show)) return null;
-
 	return (
 		<div className="chatterbox-nav">
-			{buttons
-				.filter((button) => button.show)
-				.map((button) => (
-					<button
-						key={button.icon}
-						className="chatterbox-nav-button"
-						aria-label={button.label}
-						title={button.label}
-						onClick={() => {
-							button.move();
-						}}
-					>
-						<Icon name={button.icon} fallback={button.fallback} />
-					</button>
-				))}
+			{buttons.map((button) => (
+				<button
+					key={button.icon}
+					className="chatterbox-nav-button"
+					aria-label={button.label}
+					title={button.label}
+					disabled={!button.enabled}
+					onClick={() => {
+						button.move();
+					}}
+				>
+					<Icon name={button.icon} fallback={button.fallback} />
+				</button>
+			))}
 		</div>
 	);
 }

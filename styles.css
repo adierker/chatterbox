@@ -621,6 +621,11 @@
 	display: none;
 }
 
+.chatterbox-nav-button:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
 .chatterbox-nav-button {
 	display: flex;
 	align-items: center;
