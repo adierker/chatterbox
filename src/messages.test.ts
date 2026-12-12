@@ -4,7 +4,9 @@ import {
 	appendContent,
 	appendMessage,
 	createMessage,
+	keepIds,
 	setContent,
+	sharedPrefix,
 } from './messages';
 
 describe('createMessage', () => {
@@ -64,5 +66,43 @@ describe('setContent', () => {
 		const message = createMessage('user', 'before');
 		const messages = setContent([message], message.id, 'after');
 		assert.equal(messages[0]?.content, 'after');
+	});
+});
+
+describe('sharedPrefix', () => {
+	const a = createMessage('user', 'one');
+	const b = createMessage('assistant', 'two');
+	const c = createMessage('user', 'three');
+
+	it('counts turns that match by role and content, ignoring ids', () => {
+		const copy = [a, b].map((m) => ({ ...m, id: 'other' }));
+		assert.equal(sharedPrefix([a, b, c], copy), 2);
+	});
+
+	it('stops at the first difference', () => {
+		const changed = { ...b, content: 'edited' };
+		assert.equal(sharedPrefix([a, b, c], [a, changed, c]), 1);
+	});
+
+	it('is zero when nothing is shared', () => {
+		assert.equal(sharedPrefix([], [a]), 0);
+		assert.equal(sharedPrefix([a], [b]), 0);
+	});
+});
+
+describe('keepIds', () => {
+	it('carries ids over for shared turns and leaves new ones alone', () => {
+		const previous = [
+			createMessage('user', 'one'),
+			createMessage('assistant', 'two'),
+		];
+		const next = [
+			createMessage('user', 'one'),
+			createMessage('assistant', 'two'),
+			createMessage('user', 'three'),
+		];
+		const ids = (list: { id: string }[]) => list.map((m) => m.id);
+		const kept = ids(keepIds(previous, next));
+		assert.deepEqual(kept, [...ids(previous), ids(next)[2]]);
 	});
 });

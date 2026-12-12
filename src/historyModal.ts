@@ -1,15 +1,26 @@
-import { App, EventRef, Modal, TFile, debounce, setIcon } from 'obsidian';
+import {
+	App,
+	EventRef,
+	Modal,
+	Notice,
+	TFile,
+	debounce,
+	setIcon,
+} from 'obsidian';
 import { ChatSummary, deleteChat, listChats } from './chatFile';
 import { forkParentLabel } from './titles';
 
 /**
- * History browser (SPEC §4.5): every saved chat, most recent first, filterable
- * by title, with fork parentage shown and deletion through the trash.
+ * History browser (SPEC §4.5): every saved chat, newest first, filterable by
+ * title and by star, with fork parentage shown and deletion through the trash.
  */
 export class HistoryModal extends Modal {
 	private readonly folder: string;
 	private readonly onOpenChat: (file: TFile) => void;
+	private readonly onStar: (file: TFile, starred: boolean) => Promise<void>;
 	private filter = '';
+	/** Starts off every time the history opens. */
+	private starredOnly = false;
 	private listEl!: HTMLElement;
 	/** Vault subscriptions, released on close. Modal is not a Component, so
 	 *  there is no registerEvent to do it automatically. */
@@ -19,22 +30,38 @@ export class HistoryModal extends Modal {
 		app: App,
 		folder: string,
 		onOpenChat: (file: TFile) => void,
+		onStar: (file: TFile, starred: boolean) => Promise<void>,
 	) {
 		super(app);
 		this.folder = folder;
 		this.onOpenChat = onOpenChat;
+		this.onStar = onStar;
 	}
 
 	onOpen(): void {
 		this.titleEl.setText('Chat history');
 
-		const search = this.contentEl.createEl('input', {
+		const controls = this.contentEl.createDiv('chatterbox-history-controls');
+		const search = controls.createEl('input', {
 			type: 'search',
 			cls: 'chatterbox-history-search',
 			attr: { placeholder: 'Filter by title' },
 		});
 		search.addEventListener('input', () => {
 			this.filter = search.value.toLowerCase();
+			this.renderList();
+		});
+
+		const starredOnly = controls.createEl('button', {
+			cls: 'chatterbox-history-starred-only',
+			attr: { 'aria-pressed': 'false' },
+		});
+		setIcon(starredOnly.createSpan(), 'star');
+		starredOnly.createSpan({ text: 'Starred' });
+		starredOnly.addEventListener('click', () => {
+			this.starredOnly = !this.starredOnly;
+			starredOnly.toggleClass('is-active', this.starredOnly);
+			starredOnly.setAttr('aria-pressed', String(this.starredOnly));
 			this.renderList();
 		});
 
@@ -69,17 +96,21 @@ export class HistoryModal extends Modal {
 	private renderList(): void {
 		this.listEl.empty();
 
-		const chats = listChats(this.app, this.folder).filter((chat) =>
-			chat.title.toLowerCase().includes(this.filter),
+		const chats = listChats(this.app, this.folder).filter(
+			(chat) =>
+				(!this.starredOnly || chat.starred) &&
+				chat.title.toLowerCase().includes(this.filter),
 		);
 
 		if (chats.length === 0) {
 			this.listEl.createDiv({
 				cls: 'chatterbox-history-empty',
 				text:
-					this.filter === ''
-						? 'No saved chats yet.'
-						: 'No chats match that filter.',
+					this.filter !== ''
+						? 'No chats match that filter.'
+						: this.starredOnly
+							? 'No starred chats yet.'
+							: 'No saved chats yet.',
 			});
 			return;
 		}
@@ -115,6 +146,37 @@ export class HistoryModal extends Modal {
 		main.addEventListener('click', () => {
 			this.onOpenChat(chat.file);
 			this.close();
+		});
+
+		const star = row.createEl('button', {
+			cls: 'chatterbox-history-star',
+		});
+		const showStar = () => {
+			setIcon(star, 'star');
+			star.toggleClass('is-starred', chat.starred);
+			star.setAttr('aria-pressed', String(chat.starred));
+			star.setAttr(
+				'aria-label',
+				`${chat.starred ? 'Unstar' : 'Star'} ${chat.title}`,
+			);
+		};
+		showStar();
+		star.addEventListener('click', (event) => {
+			event.stopPropagation();
+			// Shown at once; the list itself catches up as the file is saved.
+			// An unstarred row stays put under the filter until the next
+			// render, so a mis-click can be undone where it happened.
+			chat.starred = !chat.starred;
+			showStar();
+			void this.onStar(chat.file, chat.starred).catch(
+				(error: unknown) => {
+					chat.starred = !chat.starred;
+					showStar();
+					new Notice(
+						`Chatterbox: could not change the star — ${error instanceof Error ? error.message : String(error)}`,
+					);
+				},
+			);
 		});
 
 		const remove = row.createEl('button', {

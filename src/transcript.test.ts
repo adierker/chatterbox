@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import {
 	TranscriptError,
 	parseTranscript,
+	repointParent,
 	serializeTranscript,
 } from './transcript';
 import { Transcript } from './types';
@@ -286,6 +287,7 @@ describe('failing loudly', () => {
 				created: '2026-01-01',
 				forkedFrom: null,
 				forkedAt: null,
+				starred: false,
 				parameters: {},
 				unknown: [],
 			},
@@ -298,5 +300,85 @@ describe('failing loudly', () => {
 			],
 		};
 		assert.throws(() => serializeTranscript(transcript), /corrupt/);
+	});
+});
+
+describe('repointParent', () => {
+	const file = [
+		'---',
+		'model: "a/b"',
+		'forked_from: "Chats/24-05-27 - Lighthouse.md"',
+		'forked_at: 3',
+		'---',
+		'',
+		'<!--msg:user id="u1"-->',
+		'forked_from: "Chats/24-05-27 - Lighthouse.md"',
+	].join('\n');
+
+	it('changes only the forked_from line', () => {
+		const next = repointParent(
+			file,
+			'Chats/24-05-27 - Lighthouse.md',
+			'Chats/24-05-27/24-05-27 - Lighthouse.md',
+		);
+		assert.equal(
+			next,
+			file.replace(
+				'forked_from: "Chats/24-05-27 - Lighthouse.md"\n',
+				'forked_from: "Chats/24-05-27/24-05-27 - Lighthouse.md"\n',
+			),
+		);
+		// The same text in a message is not frontmatter and is left alone.
+		assert.ok(
+			next?.endsWith('-->\nforked_from: "Chats/24-05-27 - Lighthouse.md"'),
+		);
+		assert.deepEqual(
+			parseTranscript(next ?? '').meta.forkedFrom,
+			'Chats/24-05-27/24-05-27 - Lighthouse.md',
+		);
+	});
+
+	it('leaves chats with another parent, or none, alone', () => {
+		assert.equal(repointParent(file, 'Chats/Other.md', 'x'), null);
+		assert.equal(repointParent('---\nmodel: "a/b"\n---\n', 'a', 'b'), null);
+	});
+
+	it('keeps Windows line endings', () => {
+		const crlf = file.replace(/\n/g, '\r\n');
+		const next = repointParent(crlf, 'Chats/24-05-27 - Lighthouse.md', 'New.md');
+		assert.ok(next?.includes('forked_from: "New.md"\r\nforked_at'));
+	});
+});
+
+describe('starred', () => {
+	const unstarred = serializeTranscript({
+		meta: {
+			model: 'a/b',
+			systemPrompt: null,
+			context: [],
+			removedContext: [],
+			created: '2026-01-01',
+			forkedFrom: null,
+			forkedAt: null,
+			starred: false,
+			parameters: {},
+			unknown: [],
+		},
+		messages: [],
+	});
+
+	it('is left out of the file unless set', () => {
+		assert.ok(!unstarred.includes('starred'));
+		assert.equal(parseTranscript(unstarred).meta.starred, false);
+	});
+
+	it('round-trips when set', () => {
+		const starred = serializeTranscript({
+			...parseTranscript(unstarred),
+			meta: { ...parseTranscript(unstarred).meta, starred: true },
+		});
+		assert.ok(starred.includes('\nstarred: true\n'));
+		assert.equal(parseTranscript(starred).meta.starred, true);
+		assert.equal(serializeTranscript(parseTranscript(starred)), starred);
 	});
 });

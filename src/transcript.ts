@@ -19,7 +19,8 @@ import { ALL_EFFORTS } from './parameters';
 
 export class TranscriptError extends Error {}
 
-const DELIMITER = /^<!--msg:([a-z]+)((?:\s+[^\s=]+=(?:"(?:[^"\\]|\\.)*"|\S+))*)\s*-->$/;
+const DELIMITER =
+	/^<!--msg:([a-z]+)((?:\s+[^\s=]+=(?:"(?:[^"\\]|\\.)*"|\S+))*)\s*-->$/;
 const ATTRIBUTE = /([^\s=]+)=("(?:[^"\\]|\\.)*"|\S+)/g;
 
 // Frontmatter is written in the key order shown in SPEC §7, so hand-written
@@ -70,7 +71,8 @@ function serializeFrontmatter(meta: ChatMeta): string {
 	}
 	if (meta.removedContext.length > 0) {
 		lines.push('removed_context:');
-		for (const path of meta.removedContext) lines.push(`  - ${quote(path)}`);
+		for (const path of meta.removedContext)
+			lines.push(`  - ${quote(path)}`);
 	}
 	lines.push(`created: ${meta.created}`);
 	if (meta.forkedFrom !== null) {
@@ -79,6 +81,7 @@ function serializeFrontmatter(meta: ChatMeta): string {
 	if (meta.forkedAt !== null) {
 		lines.push(`forked_at: ${String(meta.forkedAt)}`);
 	}
+	if (meta.starred) lines.push('starred: true');
 	lines.push(...meta.unknown);
 
 	return `---\n${lines.join('\n')}\n---`;
@@ -111,7 +114,9 @@ function serializeAttributes(message: ChatMessage): string {
 	}
 
 	return attributes
-		.map((attribute) => (/\s/.test(attribute) ? quote(attribute) : attribute))
+		.map((attribute) =>
+			/\s/.test(attribute) ? quote(attribute) : attribute,
+		)
 		.join(' ');
 }
 
@@ -213,6 +218,7 @@ function parseFrontmatter(block: string): ChatMeta {
 		created: '',
 		forkedFrom: null,
 		forkedAt: null,
+		starred: false,
 		parameters: {},
 		unknown: [],
 	};
@@ -228,7 +234,9 @@ function parseFrontmatter(block: string): ChatMeta {
 
 		const separator = line.indexOf(':');
 		if (separator === -1) {
-			throw new TranscriptError(`Unreadable frontmatter line: "${line}".`);
+			throw new TranscriptError(
+				`Unreadable frontmatter line: "${line}".`,
+			);
 		}
 
 		const key = line.slice(0, separator).trim();
@@ -257,6 +265,9 @@ function parseFrontmatter(block: string): ChatMeta {
 				break;
 			case 'created':
 				meta.created = unquote(raw);
+				break;
+			case 'starred':
+				meta.starred = parseBoolean(raw, key);
 				break;
 			case 'forked_from':
 				meta.forkedFrom = unquote(raw);
@@ -322,6 +333,30 @@ function parseAttributes(raw: string): {
  * @throws TranscriptError on anything it cannot read. Failing loudly is
  * required (SPEC §7): silently dropping a turn is worse than not opening.
  */
+/**
+ * Points a chat's forked_from at its parent's new path after the parent was
+ * renamed or moved. Only that one line changes, so the rest of the file stays
+ * byte-for-byte. Returns null when it does not point at `from`.
+ */
+export function repointParent(
+	contents: string,
+	from: string,
+	to: string,
+): string | null {
+	const close = contents.indexOf('\n---', 3);
+	if (!contents.startsWith('---') || close === -1) return null;
+
+	const match = /^forked_from:(.*)$/m.exec(contents.slice(0, close));
+	if (match === null || unquote(match[1] ?? '') !== from) return null;
+
+	const ending = match[0].endsWith('\r') ? '\r' : '';
+	return (
+		contents.slice(0, match.index) +
+		`forked_from: ${quote(to)}${ending}` +
+		contents.slice(match.index + match[0].length)
+	);
+}
+
 export function parseTranscript(text: string): Transcript {
 	const normalized = text.replace(/\r\n/g, '\n');
 

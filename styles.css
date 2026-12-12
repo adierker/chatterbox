@@ -99,9 +99,71 @@
 	background-color: var(--background-modifier-hover);
 }
 
-.chatterbox-history-search {
-	width: 100%;
+.chatterbox-history-controls {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
 	margin-bottom: var(--size-4-3);
+}
+
+.chatterbox-history-search {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.chatterbox-history-starred-only {
+	display: flex;
+	align-items: center;
+	gap: var(--size-2-2);
+	flex-shrink: 0;
+	--icon-size: var(--icon-s);
+}
+
+.chatterbox-history-starred-only.is-active {
+	color: var(--text-on-accent);
+	background-color: var(--interactive-accent);
+}
+
+.chatterbox-history-starred-only.is-active svg {
+	fill: currentColor;
+}
+
+/* The star sits beside the placement button and borrows its look. */
+.chatterbox-star {
+	flex-shrink: 0;
+	padding: var(--size-2-2) var(--size-4-1);
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+	cursor: pointer;
+	--icon-size: var(--icon-s);
+	--icon-stroke: var(--icon-s-stroke-width);
+}
+
+.chatterbox-star:hover {
+	color: var(--text-normal);
+	background-color: var(--background-modifier-hover);
+}
+
+.chatterbox-history-star {
+	background: none;
+	box-shadow: none;
+	color: var(--text-faint);
+	cursor: pointer;
+}
+
+.chatterbox-history-star:hover {
+	color: var(--text-normal);
+}
+
+.chatterbox-star.is-starred,
+.chatterbox-history-star.is-starred {
+	color: var(--color-yellow);
+}
+
+.chatterbox-star.is-starred svg,
+.chatterbox-history-star.is-starred svg {
+	fill: currentColor;
 }
 
 .chatterbox-history-list {

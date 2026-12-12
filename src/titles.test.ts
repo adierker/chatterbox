@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	compareChats,
+	dayFolderOf,
 	UNTITLED,
 	datePrefix,
 	deriveTitle,
@@ -57,7 +59,10 @@ describe('deriveTitle', () => {
 		);
 		assert.ok(title.length <= 60);
 		assert.ok(!title.endsWith(' '));
-		assert.equal(title, 'This is a very long opening question about the structure of');
+		assert.equal(
+			title,
+			'This is a very long opening question about the structure of',
+		);
 	});
 
 	it('handles an empty message', () => {
@@ -143,7 +148,10 @@ describe('forkTitle', () => {
 
 	it('skips names already taken', () => {
 		assert.equal(
-			forkTitle('Review', new Set(['Review (fork 2)', 'Review (fork 3)'])),
+			forkTitle(
+				'Review',
+				new Set(['Review (fork 2)', 'Review (fork 3)']),
+			),
 			'Review (fork 4)',
 		);
 	});
@@ -174,7 +182,10 @@ describe('forkParentLabel', () => {
 
 	it('names only the counter when the lineage is plain', () => {
 		assert.equal(
-			forkParentLabel(CHILD, '24-05-27 - Lighthouse (fork 11)'),
+			forkParentLabel(
+				CHILD,
+				'24-05-27 - Lighthouse (fork 11)',
+			),
 			'fork 11',
 		);
 	});
@@ -189,7 +200,10 @@ describe('forkParentLabel', () => {
 	it('ignores a difference in date prefix', () => {
 		// A fork is dated when it diverged, so parent and child rarely agree.
 		assert.equal(
-			forkParentLabel(CHILD, '24-03-16 - Lighthouse (fork 11)'),
+			forkParentLabel(
+				CHILD,
+				'24-03-16 - Lighthouse (fork 11)',
+			),
 			'fork 11',
 		);
 	});
@@ -203,5 +217,77 @@ describe('forkParentLabel', () => {
 	it('spells out a renamed parent, counter or not', () => {
 		const parent = '24-05-27 - Renamed By Hand';
 		assert.equal(forkParentLabel(CHILD, parent), parent);
+	});
+});
+
+describe('compareChats', () => {
+	const order = (titles: [string, number?][]) =>
+		titles
+			.map(([title, modified]) => ({ title, modified: modified ?? 0 }))
+			.sort(compareChats)
+			.map((chat) => chat.title);
+
+	it('puts the newest day first, whatever was saved last', () => {
+		assert.deepEqual(
+			order([
+				['24-05-20 - Older', 999],
+				['24-05-27 - Newer', 1],
+			]),
+			['24-05-27 - Newer', '24-05-20 - Older'],
+		);
+	});
+
+	it('orders forks by number, not as text, with the original last', () => {
+		assert.deepEqual(
+			order([
+				['24-05-27 - Lighthouse'],
+				['24-05-27 - Lighthouse (fork 2)'],
+				['24-05-27 - Lighthouse (fork 12)'],
+				['24-05-27 - Lighthouse (fork 11)'],
+			]),
+			[
+				'24-05-27 - Lighthouse (fork 12)',
+				'24-05-27 - Lighthouse (fork 11)',
+				'24-05-27 - Lighthouse (fork 2)',
+				'24-05-27 - Lighthouse',
+			],
+		);
+	});
+
+	it('lists different chats on one day by title', () => {
+		assert.deepEqual(
+			order([
+				['24-05-27 - Zebra'],
+				['24-05-27 - apple'],
+				['24-05-27 - Mango (fork 3)'],
+			]),
+			[
+				'24-05-27 - apple',
+				'24-05-27 - Mango (fork 3)',
+				'24-05-27 - Zebra',
+			],
+		);
+	});
+
+	it('sorts undated files below dated ones, newest modified first', () => {
+		assert.deepEqual(
+			order([
+				['Untitled old', 1],
+				['26-01-01 - Dated', 0],
+				['Untitled new', 5],
+			]),
+			['26-01-01 - Dated', 'Untitled new', 'Untitled old'],
+		);
+	});
+});
+
+describe('dayFolderOf', () => {
+	it('names the folder after the date prefix', () => {
+		assert.equal(dayFolderOf('24-05-27 - Lighthouse (fork 12)'), '24-05-27');
+		assert.equal(dayFolderOf('24-05-27 Old separator'), '24-05-27');
+	});
+
+	it('is empty for an undated title', () => {
+		assert.equal(dayFolderOf('Untitled'), '');
 	});
 });

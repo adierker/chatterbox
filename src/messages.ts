@@ -76,3 +76,43 @@ export function appendReasoning(
 			: message,
 	);
 }
+
+function sameTurn(a: ChatMessage, b: ChatMessage): boolean {
+	return a.role === b.role && a.content === b.content;
+}
+
+/** How many leading messages two versions of a conversation share. */
+export function sharedPrefix(
+	a: readonly ChatMessage[],
+	b: readonly ChatMessage[],
+): number {
+	let index = 0;
+	for (;;) {
+		const left = a[index];
+		const right = b[index];
+		if (
+			left === undefined ||
+			right === undefined ||
+			!sameTurn(left, right)
+		) {
+			return index;
+		}
+		index++;
+	}
+}
+
+/**
+ * Gives a freshly loaded version of a conversation the ids the panel already
+ * uses for the turns both share, so anything keyed by id (an open editor)
+ * survives a reload.
+ */
+export function keepIds(
+	previous: readonly ChatMessage[],
+	next: readonly ChatMessage[],
+): ChatMessage[] {
+	const shared = sharedPrefix(previous, next);
+	return next.map((message, index) => {
+		const kept = index < shared ? previous[index] : undefined;
+		return kept === undefined ? message : { ...message, id: kept.id };
+	});
+}

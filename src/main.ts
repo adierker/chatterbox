@@ -8,7 +8,13 @@ import {
 import { CHATTERBOX_VIEW_TYPE, ChatterboxView, PanelActions } from './view';
 import { ChatMessage } from './types';
 import { streamCompletion } from './openrouter';
-import { renameChat } from './chatFile';
+import {
+	chatsOutsideDayFolders,
+	moveIntoDayFolders,
+	renameChat,
+	starChat,
+} from './chatFile';
+import { ConfirmModal } from './confirmModal';
 import { HistoryModal } from './historyModal';
 import { PromptModal } from './promptModal';
 import { UNTITLED, sanitizeTitle } from './titles';
@@ -65,9 +71,26 @@ export default class ChatterboxPlugin extends Plugin {
 			id: 'open-history',
 			name: 'Browse chat history',
 			callback: () => {
-				new HistoryModal(this.app, this.settings.chatFolder, (file) => {
-					void this.openPanel().then(() => this.revealChat(file));
-				}).open();
+				new HistoryModal(
+					this.app,
+					this.settings.chatFolder,
+					(file) => {
+						void this.openPanel().then(() => this.revealChat(file));
+					},
+					async (file, starred) => {
+						const actions = this.panelActions();
+						if (actions) {
+							await actions.star(file, starred);
+							return;
+						}
+						await starChat(
+							this.app,
+							this.settings.chatFolder,
+							file,
+							starred,
+						);
+					},
+				).open();
 			},
 		});
 
@@ -80,6 +103,9 @@ export default class ChatterboxPlugin extends Plugin {
 			'edit-last-message',
 			'Edit my last message',
 			(actions) => actions.editLastMessage(),
+		);
+		this.addPanelCommand('toggle-star', 'Star or unstar this chat', (actions) =>
+			actions.toggleStar(),
 		);
 		this.addPanelCommand(
 			'regenerate-last-reply',
@@ -104,6 +130,14 @@ export default class ChatterboxPlugin extends Plugin {
 				if (!file) return false;
 				if (!checking) this.promptRename(file);
 				return true;
+			},
+		});
+
+		this.addCommand({
+			id: 'move-chats-into-day-folders',
+			name: 'Move chats into day folders',
+			callback: () => {
+				this.confirmDayFolders();
 			},
 		});
 
@@ -227,7 +261,12 @@ export default class ChatterboxPlugin extends Plugin {
 			file.basename,
 			'Rename',
 			(title) => {
-				void renameChat(this.app, file, sanitizeTitle(title)).catch(
+				void renameChat(
+					this.app,
+					this.settings.chatFolder,
+					file,
+					sanitizeTitle(title),
+				).catch(
 					(error: unknown) => {
 						new Notice(
 							`Chatterbox: rename failed — ${error instanceof Error ? error.message : String(error)}`,
@@ -236,6 +275,52 @@ export default class ChatterboxPlugin extends Plugin {
 				);
 			},
 		).open();
+	}
+
+	private confirmDayFolders(): void {
+		const folder = this.settings.chatFolder;
+		const count = chatsOutsideDayFolders(this.app, folder).length;
+		if (count === 0) {
+			new Notice(
+				'Chatterbox: every dated chat is already in a day folder.',
+			);
+			return;
+		}
+
+		new ConfirmModal(
+			this.app,
+			'Move chats into day folders',
+			`${count.toLocaleString()} chats in “${folder}” will move into a folder for the day they were made, such as “${folder}/24-05-27”. Nothing is deleted and their contents don't change, apart from forks' links to their parents. Run this on one device and let Sync carry the moves to the others.`,
+			'Move',
+			() => {
+				void this.runDayFolders(folder, count);
+			},
+		).open();
+	}
+
+	private async runDayFolders(folder: string, count: number): Promise<void> {
+		const progress = new Notice(`Chatterbox: moving 0 of ${count}…`, 0);
+		try {
+			const moved = await moveIntoDayFolders(
+				this.app,
+				folder,
+				(done, total) => {
+					if (done % 25 === 0 || done === total) {
+						progress.setMessage(
+							`Chatterbox: moving ${done} of ${total}…`,
+						);
+					}
+				},
+			);
+			new Notice(`Chatterbox: moved ${moved} chats into day folders.`);
+		} catch (error) {
+			new Notice(
+				`Chatterbox: stopped moving chats — ${error instanceof Error ? error.message : String(error)}. Running the command again picks up where it stopped.`,
+				15000,
+			);
+		} finally {
+			progress.hide();
+		}
 	}
 
 	async rememberActiveChat(path: string | null): Promise<void> {

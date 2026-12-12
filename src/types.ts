@@ -90,6 +90,8 @@ export interface ChatMeta {
 	created: string;
 	forkedFrom: string | null;
 	forkedAt: number | null;
+	/** Marked as worth keeping. Never inherited by forks. */
+	starred: boolean;
 	parameters: ChatParameters;
 	/**
 	 * Frontmatter lines this plugin does not recognise, kept verbatim so that

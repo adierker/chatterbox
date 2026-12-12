@@ -4,7 +4,7 @@ import type ChatterboxPlugin from '../main';
 import type { ChatterboxView } from '../view';
 import { FilePickerModal } from '../filePicker';
 import { HistoryModal } from '../historyModal';
-import { renameChat } from '../chatFile';
+import { renameChat, starChat } from '../chatFile';
 import { resolveDrop } from '../vault';
 import { useSession } from './useSession';
 import { ControlBar, Drawer } from './ControlBar';
@@ -45,6 +45,20 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 		[closeDrawers, session],
 	);
 
+	// The open chat is starred through the session: written behind its back,
+	// the change would only be saved over, or turned into a fork, by its next
+	// save.
+	const starFromHistory = useCallback(
+		async (file: TFile, starred: boolean) => {
+			if (file === session.file) {
+				session.setStarred(starred);
+				return;
+			}
+			await starChat(plugin.app, plugin.settings.chatFolder, file, starred);
+		},
+		[plugin, session],
+	);
+
 	// Lets commands outside React drive this panel, which is how the edit and
 	// regenerate affordances are reachable from the keyboard (SPEC §4.4).
 	useEffect(() => {
@@ -79,7 +93,12 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 							);
 							return;
 						}
-						await renameChat(plugin.app, file, title);
+						await renameChat(
+							plugin.app,
+							plugin.settings.chatFolder,
+							file,
+							title,
+						);
 					})
 					.catch((error: unknown) => {
 						new Notice(
@@ -94,8 +113,14 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 				return true;
 			},
 			newChat: session.newChat,
+			toggleStar: () => {
+				if (session.file === null) return false;
+				session.setStarred(!session.starred);
+				return true;
+			},
+			star: starFromHistory,
 		});
-	}, [view, session, loadChat]);
+	}, [view, session, loadChat, starFromHistory]);
 
 	const openPicker = useCallback(() => {
 		new FilePickerModal(
@@ -113,8 +138,9 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 			plugin.app,
 			plugin.settings.chatFolder,
 			loadChat,
+			starFromHistory,
 		).open();
-	}, [plugin, loadChat]);
+	}, [plugin, loadChat, starFromHistory]);
 
 	const openParent = useCallback(() => {
 		if (session.parentPath === null) return;
@@ -194,6 +220,20 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 						</>
 					)}
 				</span>
+
+				{session.file !== null && (
+					<button
+						className={`chatterbox-star${session.starred ? ' is-starred' : ''}`}
+						aria-label={session.starred ? 'Unstar this chat' : 'Star this chat'}
+						aria-pressed={session.starred}
+						title={session.starred ? 'Unstar this chat' : 'Star this chat'}
+						onClick={() => {
+							session.setStarred(!session.starred);
+						}}
+					>
+						<Icon name="star" fallback="★" />
+					</button>
+				)}
 
 				{/* Separate windows do not exist on mobile. */}
 				{!Platform.isMobile && (

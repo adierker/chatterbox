@@ -13,7 +13,9 @@ import {
 	appendMessage,
 	appendReasoning,
 	createMessage,
+	keepIds,
 	setFinish,
+	sharedPrefix,
 } from '../messages';
 import {
 	UnavailableNote,
@@ -24,7 +26,14 @@ import { expandAttachments } from '../vault';
 import { streamCompletion } from '../openrouter';
 import { loadApiKey } from '../settings';
 import { providerRoutingFor } from '../providers';
-import { forkChat, loadChat, renameChat, saveChat } from '../chatFile';
+import {
+	ChatConflictError,
+	forkChat,
+	loadChat,
+	renameChat,
+	saveChat,
+} from '../chatFile';
+import { parseTranscript, serializeTranscript } from '../transcript';
 import { RewindMode, planRewind } from '../rewind';
 import { ConfirmModal } from '../confirmModal';
 import { AttachmentSize, useAttachments } from './useAttachments';
@@ -85,6 +94,9 @@ export interface Session {
 	file: TFile | null;
 	/** Path of the chat this one was forked from, for the link back. */
 	parentPath: string | null;
+	starred: boolean;
+	/** Only meaningful once the chat has been saved. */
+	setStarred: (starred: boolean) => void;
 	open: (file: TFile) => Promise<void>;
 }
 
@@ -105,6 +117,7 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 	const [model, setModel] = useState<string>(() => plugin.defaultModel());
 	const [file, setFile] = useState<TFile | null>(null);
 	const [parentPath, setParentPath] = useState<string | null>(null);
+	const [starred, setStarredState] = useState(false);
 	const [removed, setRemovedState] = useState<string[]>([]);
 	const [parameters, setParametersState] = useState<ChatParameters>(() =>
 		withDefaults(plugin.settings.defaultParameters),
@@ -124,6 +137,9 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 	const removedRef = useRef<string[]>([]);
 	const sentRef = useRef<Set<string>>(new Set());
 	const dirtyRef = useRef(false);
+	// The exact text of the open chat's file as the panel last read or wrote
+	// it. A save only overwrites the file if it still holds this.
+	const syncedRef = useRef<string | null>(null);
 	const attachmentsRef = useRef<readonly string[]>([]);
 	const modelRef = useRef(model);
 	const parametersRef = useRef<ChatParameters>(parameters);
@@ -132,11 +148,13 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		created: string;
 		forkedFrom: string | null;
 		forkedAt: number | null;
+		starred: boolean;
 		unknown: string[];
 	}>({
 		created: nowStamp(),
 		forkedFrom: null,
 		forkedAt: null,
+		starred: false,
 		unknown: [],
 	});
 
@@ -200,6 +218,7 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 				created: metaRef.current.created,
 				forkedFrom: metaRef.current.forkedFrom,
 				forkedAt: metaRef.current.forkedAt,
+				starred: metaRef.current.starred,
 				parameters: parametersRef.current,
 				unknown: metaRef.current.unknown,
 			},
@@ -207,15 +226,74 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		};
 	}, [plugin]);
 
+	/**
+	 * Writes the panel's version of the chat and returns the file holding it.
+	 * If the file was changed elsewhere since the panel last saw it, nothing is
+	 * overwritten: the panel's version is saved as a fork beside it instead,
+	 * so both survive.
+	 */
+	const commit = useCallback(
+		async (transcript: Transcript): Promise<TFile> => {
+			const target = fileRef.current;
+			try {
+				const saved = await saveChat(
+					plugin.app,
+					plugin.settings.chatFolder,
+					target,
+					transcript,
+					syncedRef.current,
+				);
+				syncedRef.current = saved.contents;
+				return saved.file;
+			} catch (error) {
+				if (!(error instanceof ChatConflictError) || target === null) {
+					throw error;
+				}
+
+				let theirs: ChatMessage[] = [];
+				try {
+					theirs = parseTranscript(error.contents).messages;
+				} catch {
+					// Unreadable now, so treat the versions as diverging at the start.
+				}
+				const forkedAt = sharedPrefix(theirs, transcript.messages);
+				const fork = await forkChat(
+					plugin.app,
+					plugin.settings.chatFolder,
+					target,
+					{
+						...transcript,
+						meta: {
+							...transcript.meta,
+							forkedFrom: target.path,
+							forkedAt,
+						},
+					},
+				);
+
+				syncedRef.current = fork.contents;
+				metaRef.current = {
+					...metaRef.current,
+					forkedFrom: target.path,
+					forkedAt,
+					starred: false,
+				};
+				setParentPath(target.path);
+				setStarredState(false);
+				new Notice(
+					`Chatterbox: “${target.basename}” was changed somewhere else while it was open here. Nothing was overwritten — this panel's version is saved as “${fork.file.basename}”.`,
+					15000,
+				);
+				return fork.file;
+			}
+		},
+		[plugin],
+	);
+
 	const persist = useCallback(async () => {
 		if (messagesRef.current.length === 0) return;
 		try {
-			const saved = await saveChat(
-				plugin.app,
-				plugin.settings.chatFolder,
-				fileRef.current,
-				buildTranscript(),
-			);
+			const saved = await commit(buildTranscript());
 			fileRef.current = saved;
 			setFile(saved);
 			dirtyRef.current = false;
@@ -226,7 +304,7 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 				10000,
 			);
 		}
-	}, [plugin, buildTranscript]);
+	}, [plugin, commit, buildTranscript]);
 
 	// Abort in flight work and flush anything unsaved when the panel closes or
 	// the plugin unloads (SPEC §4.5).
@@ -237,6 +315,46 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		};
 	}, [persist]);
 
+	/** Puts a chat read from disk into the panel. */
+	const apply = useCallback(
+		(target: TFile, transcript: Transcript, contents: string) => {
+			metaRef.current = {
+				created: transcript.meta.created,
+				forkedFrom: transcript.meta.forkedFrom,
+				forkedAt: transcript.meta.forkedAt,
+				starred: transcript.meta.starred,
+				unknown: transcript.meta.unknown,
+			};
+			setStarredState(transcript.meta.starred);
+			parametersRef.current = transcript.meta.parameters;
+			setParametersState(transcript.meta.parameters);
+			// Restoring this is what stops the next save from overwriting
+			// the prompt this conversation was actually run with.
+			systemPromptRef.current = transcript.meta.systemPrompt ?? '';
+			setSystemPromptState(transcript.meta.systemPrompt ?? '');
+			setParentPath(transcript.meta.forkedFrom);
+			update(() => transcript.messages);
+			attachments.replace(transcript.meta.context);
+			setRemoved([...transcript.meta.removedContext]);
+
+			// A saved chat with messages has already sent whatever it had
+			// attached, so all of it counts as sent on reload.
+			sentRef.current = new Set(
+				transcript.messages.length > 0 ? transcript.meta.context : [],
+			);
+			setSentState(new Set(sentRef.current));
+
+			setModel(transcript.meta.model);
+			modelRef.current = transcript.meta.model;
+			fileRef.current = target;
+			setFile(target);
+			syncedRef.current = contents;
+			// Loading must not mutate the file (SPEC §4.5).
+			dirtyRef.current = false;
+		},
+		[attachments, update, setRemoved],
+	);
+
 	const open = useCallback(
 		async (target: TFile) => {
 			abortRef.current?.abort();
@@ -244,38 +362,8 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 			setStreamingId(null);
 
 			try {
-				const transcript = await loadChat(plugin.app, target);
-
-				metaRef.current = {
-					created: transcript.meta.created,
-					forkedFrom: transcript.meta.forkedFrom,
-					forkedAt: transcript.meta.forkedAt,
-					unknown: transcript.meta.unknown,
-				};
-				parametersRef.current = transcript.meta.parameters;
-				setParametersState(transcript.meta.parameters);
-				// Restoring this is what stops the next save from overwriting
-				// the prompt this conversation was actually run with.
-				systemPromptRef.current = transcript.meta.systemPrompt ?? '';
-				setSystemPromptState(transcript.meta.systemPrompt ?? '');
-				setParentPath(transcript.meta.forkedFrom);
-				update(() => transcript.messages);
-				attachments.replace(transcript.meta.context);
-				setRemoved([...transcript.meta.removedContext]);
-
-				// A saved chat with messages has already sent whatever it had
-				// attached, so all of it counts as sent on reload.
-				sentRef.current = new Set(
-					transcript.messages.length > 0 ? transcript.meta.context : [],
-				);
-				setSentState(new Set(sentRef.current));
-
-				setModel(transcript.meta.model);
-				modelRef.current = transcript.meta.model;
-				fileRef.current = target;
-				setFile(target);
-				// Loading must not mutate the file (SPEC §4.5).
-				dirtyRef.current = false;
+				const loaded = await loadChat(plugin.app, target);
+				apply(target, loaded.transcript, loaded.contents);
 				await plugin.rememberActiveChat(target.path);
 			} catch (error) {
 				new Notice(
@@ -284,8 +372,62 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 				);
 			}
 		},
-		[plugin, attachments, update, setRemoved],
+		[plugin, apply],
 	);
+
+	// Picks up changes made to the open chat elsewhere — another device via
+	// Sync, or an edit to the file itself — but only while the panel holds
+	// nothing unsaved that a reload would throw away. Otherwise the next save
+	// notices the change and forks instead of overwriting.
+	const reloadRef = useRef({ apply, buildTranscript });
+	reloadRef.current = { apply, buildTranscript };
+	useEffect(() => {
+		const ref = plugin.app.vault.on('modify', (changed) => {
+			const target = fileRef.current;
+			if (target === null || changed !== target) return;
+
+			const refresh = async () => {
+				const contents = await plugin.app.vault.read(target);
+				if (fileRef.current !== target) return;
+				if (contents === syncedRef.current) return;
+				if (dirtyRef.current || abortRef.current !== null) return;
+
+				let panel: string | null = null;
+				try {
+					panel = serializeTranscript(
+						reloadRef.current.buildTranscript(),
+					);
+				} catch {
+					// Unwritable means unsaved; leave it to the save.
+				}
+				if (panel !== syncedRef.current) return;
+
+				let transcript: Transcript;
+				try {
+					transcript = parseTranscript(contents);
+				} catch {
+					return;
+				}
+				reloadRef.current.apply(
+					target,
+					{
+						...transcript,
+						messages: keepIds(
+							messagesRef.current,
+							transcript.messages,
+						),
+					},
+					contents,
+				);
+			};
+			void refresh().catch(() => {
+				// A missed refresh is safe: the save-time check still guards the file.
+			});
+		});
+		return () => {
+			plugin.app.vault.offref(ref);
+		};
+	}, [plugin]);
 
 	const maybeGenerateTitle = useCallback(async () => {
 		if (!plugin.settings.autoGenerateTitles) return;
@@ -294,7 +436,13 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 
 		try {
 			const title = await plugin.generateTitle(messagesRef.current);
-			if (title !== null) await renameChat(plugin.app, target, title);
+			if (title !== null)
+				await renameChat(
+					plugin.app,
+					plugin.settings.chatFolder,
+					target,
+					title,
+				);
 		} catch {
 			// A title is cosmetic; never let it disturb the conversation.
 		}
@@ -308,7 +456,9 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		async (nextModel: string, nextParameters: ChatParameters) => {
 			const apiKey = loadApiKey(plugin.app, plugin.settings);
 			if (apiKey === '') {
-				new Notice('Chatterbox: add your OpenRouter API key in settings.');
+				new Notice(
+					'Chatterbox: add your OpenRouter API key in settings.',
+				);
 				return;
 			}
 
@@ -356,7 +506,11 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 							return setFinish(previous, assistant.id, delta);
 						}
 						return delta.kind === 'reasoning'
-							? appendReasoning(previous, assistant.id, delta.text)
+							? appendReasoning(
+									previous,
+									assistant.id,
+									delta.text,
+								)
 							: appendContent(previous, assistant.id, delta.text);
 					});
 				}
@@ -458,12 +612,7 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 			const run = async () => {
 				if (plan.needsFork) {
 					// 1. The original, untruncated, on disk and untouched.
-					const parent = await saveChat(
-						plugin.app,
-						plugin.settings.chatFolder,
-						fileRef.current,
-						buildTranscript(),
-					);
+					const parent = await commit(buildTranscript());
 
 					// 2. The truncated branch as its own file, recording where
 					//    it diverged and the settings it is about to use.
@@ -487,11 +636,14 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 						...metaRef.current,
 						forkedFrom: parent.path,
 						forkedAt: plan.index,
+						starred: false,
 					};
-					fileRef.current = forked;
-					setFile(forked);
+					setStarredState(false);
+					fileRef.current = forked.file;
+					syncedRef.current = forked.contents;
+					setFile(forked.file);
 					setParentPath(parent.path);
-					await plugin.rememberActiveChat(forked.path);
+					await plugin.rememberActiveChat(forked.file.path);
 				}
 
 				// 3. Only now does the panel lose anything.
@@ -518,7 +670,7 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 				);
 			});
 		},
-		[plugin, update, persist, buildTranscript, requestReply],
+		[plugin, update, persist, commit, buildTranscript, requestReply],
 	);
 
 	const stop = useCallback(() => {
@@ -545,14 +697,17 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 			created: nowStamp(),
 			forkedFrom: null,
 			forkedAt: null,
+			starred: false,
 			unknown: [],
 		};
+		setStarredState(false);
 		const defaults = withDefaults(plugin.settings.defaultParameters);
 		parametersRef.current = defaults;
 		setParametersState(defaults);
 		systemPromptRef.current = plugin.settings.systemPrompt;
 		setSystemPromptState(plugin.settings.systemPrompt);
 		fileRef.current = null;
+		syncedRef.current = null;
 		setFile(null);
 		setParentPath(null);
 		dirtyRef.current = false;
@@ -568,13 +723,31 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		(next: ChatParameters) => {
 			const reconciled = reconcileEffort(
 				next,
-				effortOptionsFor(modelRef.current, plugin.settings.effortOptions),
+				effortOptionsFor(
+					modelRef.current,
+					plugin.settings.effortOptions,
+				),
 			);
 			parametersRef.current = reconciled;
 			setParametersState(reconciled);
 			if (messagesRef.current.length > 0) dirtyRef.current = true;
 		},
 		[plugin],
+	);
+
+	/**
+	 * Saved straight away rather than with the next reply, so the history list
+	 * reflects it immediately. Mid-reply, the save at the end carries it.
+	 */
+	const setStarred = useCallback(
+		(next: boolean) => {
+			if (fileRef.current === null) return;
+			metaRef.current = { ...metaRef.current, starred: next };
+			setStarredState(next);
+			dirtyRef.current = true;
+			if (abortRef.current === null) void persist();
+		},
+		[persist],
 	);
 
 	/** Back to the global defaults from settings, values and all. */
@@ -711,6 +884,8 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 		rewind,
 		file,
 		parentPath,
+		starred,
+		setStarred,
 		open,
 	};
 }

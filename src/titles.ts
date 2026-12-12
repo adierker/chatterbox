@@ -32,7 +32,9 @@ export function deriveTitle(firstMessage: string): string {
 	// Cut on a word boundary so titles do not end mid-word.
 	const clipped = collapsed.slice(0, MAX_LENGTH);
 	const lastSpace = clipped.lastIndexOf(' ');
-	return sanitizeTitle(lastSpace > 20 ? clipped.slice(0, lastSpace) : clipped);
+	return sanitizeTitle(
+		lastSpace > 20 ? clipped.slice(0, lastSpace) : clipped,
+	);
 }
 
 /** YY-MM-DD, so the folder sorts chronologically rather than by whatever the
@@ -58,6 +60,12 @@ export function stripDatePrefix(title: string): string {
 export function existingDatePrefix(title: string): string {
 	const match = DATE_PREFIX.exec(title);
 	return match ? `${match[1]}-${match[2]}-${match[3]} - ` : '';
+}
+
+/** The day folder a chat belongs in, e.g. "24-05-27", or '' if undated. */
+export function dayFolderOf(title: string): string {
+	const match = DATE_PREFIX.exec(title);
+	return match ? `${match[1]}-${match[2]}-${match[3]}` : '';
 }
 
 const FORK_SUFFIX = /^(.*) \(fork (\d+)\)$/;
@@ -110,6 +118,44 @@ export function forkParentLabel(
 
 	const counter = parentMatch?.[2];
 	return counter === undefined ? 'the original' : `fork ${counter}`;
+}
+
+/**
+ * History order. The date prefix is the day a chat began or diverged, which
+ * never changes, unlike a file's modified time, which moves whenever a chat is
+ * saved for any reason. Newest day first; within a day, chats by title, each
+ * one's forks newest first with the original last. Files without a prefix
+ * have nothing to go on but modified time, and sort below everything dated.
+ */
+export function compareChats(
+	a: { title: string; modified: number },
+	b: { title: string; modified: number },
+): number {
+	const left = sortKey(a.title);
+	const right = sortKey(b.title);
+
+	if (left.date === '' || right.date === '') {
+		if (left.date !== right.date) return left.date === '' ? 1 : -1;
+		return b.modified - a.modified;
+	}
+	if (left.date !== right.date) return left.date < right.date ? 1 : -1;
+	const byBase = left.base.localeCompare(right.base, undefined, {
+		numeric: true,
+		sensitivity: 'base',
+	});
+	if (byBase !== 0) return byBase;
+	return right.fork - left.fork;
+}
+
+function sortKey(title: string): { date: string; base: string; fork: number } {
+	const date = existingDatePrefix(title);
+	const stem = stripDatePrefix(title);
+	const match = FORK_SUFFIX.exec(stem);
+	return {
+		date,
+		base: match?.[1] ?? stem,
+		fork: match?.[2] === undefined ? 0 : Number(match[2]),
+	};
 }
 
 /** Appends a counter until the name is free, e.g. "Pacing 2". */

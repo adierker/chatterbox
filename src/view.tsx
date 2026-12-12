@@ -15,6 +15,9 @@ export interface PanelActions {
 	generateTitle: () => boolean;
 	stop: () => boolean;
 	newChat: () => void;
+	toggleStar: () => boolean;
+	/** Stars any chat, routing the one open here through the session. */
+	star: (file: TFile, starred: boolean) => Promise<void>;
 }
 
 export class ChatterboxView extends ItemView {
