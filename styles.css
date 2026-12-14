@@ -439,6 +439,14 @@
 	transition: opacity 100ms ease-in;
 }
 
+/* The navigation stack floats in the bottom-right corner of the conversation,
+   right where this row ends. Stopping the row short of it keeps the two sets
+   of buttons from ever sharing a spot under a finger. The message text above
+   keeps its full width. */
+.chatterbox-message-area .chatterbox-message-actions {
+	margin-right: calc(var(--size-4-8) + var(--size-4-1));
+}
+
 .chatterbox-message:hover .chatterbox-message-actions,
 .chatterbox-message:focus-within .chatterbox-message-actions {
 	opacity: 1;
