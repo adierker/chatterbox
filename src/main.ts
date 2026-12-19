@@ -5,6 +5,7 @@ import {
 	DEFAULT_SETTINGS,
 	loadApiKey,
 } from './settings';
+import { adoptExternalSettings } from './externalSettings';
 import { CHATTERBOX_VIEW_TYPE, ChatterboxView, PanelActions } from './view';
 import { ChatMessage } from './types';
 import { streamCompletion } from './openrouter';
@@ -401,6 +402,36 @@ export default class ChatterboxPlugin extends Plugin {
 	async loadSettings(): Promise<void> {
 		const stored = (await this.loadData()) as Partial<ChatterboxSettings> | null;
 		this.settings = { ...DEFAULT_SETTINGS, ...stored };
+	}
+
+	/**
+	 * Obsidian calls this when data.json changes underneath a running plugin,
+	 * which in practice means another device's settings just synced in. Every
+	 * save writes the whole file, so without this the next one would put this
+	 * device's old copy back over them.
+	 */
+	async onExternalSettingsChange(): Promise<void> {
+		let stored: unknown;
+		try {
+			stored = await this.loadData();
+		} catch (error) {
+			console.error('Chatterbox: synced settings could not be read', error);
+			return;
+		}
+
+		const next = adoptExternalSettings(
+			DEFAULT_SETTINGS,
+			this.settings,
+			stored,
+		);
+		if (next === null) return;
+		this.settings = next;
+
+		for (const leaf of this.app.workspace.getLeavesOfType(
+			CHATTERBOX_VIEW_TYPE,
+		)) {
+			if (leaf.view instanceof ChatterboxView) leaf.view.refresh();
+		}
 	}
 
 	async saveSettings(): Promise<void> {

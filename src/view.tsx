@@ -155,14 +155,23 @@ export class ChatterboxView extends ItemView {
 		);
 
 		this.root = createRoot(this.contentEl);
-		this.root.render(
+		this.refresh();
+		return Promise.resolve();
+	}
+
+	/**
+	 * Draws the panel, or redraws it in place after settings change underneath
+	 * it. The panel reads settings as it renders, so this is enough to update
+	 * the model list; the open chat and anything being typed are kept.
+	 */
+	refresh(): void {
+		this.root?.render(
 			<StrictMode>
 				<ObsidianProvider value={{ app: this.app, component: this }}>
 					<ChatPanel plugin={this.plugin} view={this} />
 				</ObsidianProvider>
 			</StrictMode>,
 		);
-		return Promise.resolve();
 	}
 
 	protected onClose(): Promise<void> {
