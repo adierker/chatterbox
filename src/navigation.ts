@@ -65,3 +65,30 @@ export function findOccurrences(text: string, query: string): number[] {
 	}
 	return found;
 }
+
+/** Room kept between a revealed line and the edge of the view. */
+export const REVEAL_MARGIN = 24;
+
+/**
+ * Where to scroll so a span of the content is visible, moving as little as
+ * possible, or null when it already is. The margin gives way when the span
+ * nearly fills the view, since asking for both would never settle.
+ */
+export function scrollToShow(
+	top: number,
+	bottom: number,
+	scrollTop: number,
+	viewHeight: number,
+): number | null {
+	const spare = Math.max(0, (viewHeight - (bottom - top)) / 2);
+	const margin = Math.min(REVEAL_MARGIN, spare);
+
+	if (top - margin < scrollTop) {
+		const to = Math.max(0, top - margin);
+		return to === scrollTop ? null : to;
+	}
+	if (bottom + margin > scrollTop + viewHeight) {
+		return bottom + margin - viewHeight;
+	}
+	return null;
+}

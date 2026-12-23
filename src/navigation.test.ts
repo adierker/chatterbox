@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	REVEAL_MARGIN,
 	STEP_PADDING,
 	findOccurrences,
 	nextStop,
 	previousStop,
+	scrollToShow,
 } from './navigation';
 
 const TOPS = [0, 400, 1200, 2000];
@@ -67,5 +69,33 @@ describe('findOccurrences', () => {
 	it('keeps offsets right when lowercasing would change the length', () => {
 		const text = 'İstanbul and more';
 		assert.deepEqual(findOccurrences(text, 'more'), [13]);
+	});
+});
+
+describe('scrollToShow', () => {
+	it('leaves the view alone when the span is already visible', () => {
+		assert.equal(scrollToShow(500, 520, 400, 300), null);
+	});
+
+	it('scrolls down to a span the keyboard has covered', () => {
+		assert.equal(
+			scrollToShow(900, 920, 400, 300),
+			920 + REVEAL_MARGIN - 300,
+		);
+	});
+
+	it('scrolls up to a span above the view', () => {
+		assert.equal(scrollToShow(200, 220, 400, 300), 200 - REVEAL_MARGIN);
+	});
+
+	it('never asks for less than the top', () => {
+		assert.equal(scrollToShow(5, 25, 100, 300), 0);
+		assert.equal(scrollToShow(5, 25, 0, 300), null);
+	});
+
+	it('settles after one move even when the span fills the view', () => {
+		const to = scrollToShow(900, 1190, 400, 300);
+		assert.equal(to, 895);
+		assert.equal(scrollToShow(900, 1190, 895, 300), null);
 	});
 });

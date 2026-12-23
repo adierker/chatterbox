@@ -1,8 +1,10 @@
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { Platform } from 'obsidian';
 import type ChatterboxPlugin from '../main';
 import { ChatMessage, ChatParameters } from '../types';
 import { ParameterControls } from './ParameterControls';
 import { withDefaults } from '../parameters';
+import { revealCaret } from './caret';
 
 interface MessageEditorProps {
 	plugin: ChatterboxPlugin;
@@ -15,6 +17,11 @@ interface MessageEditorProps {
 		parameters: ChatParameters,
 	) => void;
 	onCancel: () => void;
+}
+
+/** The scrolling conversation an editor sits in. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+	return element.closest<HTMLElement>('.chatterbox-messages');
 }
 
 /**
@@ -35,6 +42,7 @@ export function MessageEditor({
 	const [draftModel, setDraftModel] = useState(model);
 	const [draftParameters, setDraftParameters] = useState(parameters);
 	const [showSettings, setShowSettings] = useState(false);
+	const editorRef = useRef<HTMLDivElement>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 
 	const isReply = message.role === 'assistant';
@@ -42,10 +50,23 @@ export function MessageEditor({
 	// Sized to the content, per SPEC §4.4. Runs on mount and on every change,
 	// since the box has to keep pace with what is typed into it.
 	const fitToContent = (textarea: HTMLTextAreaElement) => {
+		// Measuring collapses the box for a moment, and a conversation that
+		// is briefly shorter loses its place. Put back afterwards.
+		const container = scrollerOf(textarea);
+		const place = container?.scrollTop ?? 0;
 		textarea.setCssProps({ '--chatterbox-editor-height': 'auto' });
 		textarea.setCssProps({
 			'--chatterbox-editor-height': `${String(textarea.scrollHeight)}px`,
 		});
+		if (container) container.scrollTop = place;
+	};
+
+	const reveal = () => {
+		const editor = editorRef.current;
+		const textarea = textareaRef.current;
+		if (!editor || !textarea) return;
+		const container = scrollerOf(textarea);
+		if (container) revealCaret(container, editor, textarea);
 	};
 
 	useEffect(() => {
@@ -56,6 +77,31 @@ export function MessageEditor({
 		textarea.focus();
 		const end = textarea.value.length;
 		textarea.setSelectionRange(end, end);
+	}, []);
+
+	// A phone's keyboard takes its space off the bottom of the conversation,
+	// which leaves the box being typed in below the part still showing. The
+	// phone may also slide the whole page towards where the box used to be,
+	// and all there is to see there is blank. Nothing in Obsidian scrolls the
+	// page itself, so any offset is that, and is undone.
+	useEffect(() => {
+		const textarea = textareaRef.current;
+		const container = textarea ? scrollerOf(textarea) : null;
+		const view = textarea?.ownerDocument.defaultView;
+		if (!Platform.isMobile || !textarea || !container || !view) return;
+
+		const settle = () => {
+			if (textarea.ownerDocument.activeElement !== textarea) return;
+			if (view.scrollY !== 0) view.scrollTo(0, 0);
+			reveal();
+		};
+		const resizes = new ResizeObserver(settle);
+		resizes.observe(container);
+		view.addEventListener('scroll', settle);
+		return () => {
+			resizes.disconnect();
+			view.removeEventListener('scroll', settle);
+		};
 	}, []);
 
 	const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -70,7 +116,7 @@ export function MessageEditor({
 	};
 
 	return (
-		<div className="chatterbox-editor">
+		<div className="chatterbox-editor" ref={editorRef}>
 			<textarea
 				ref={textareaRef}
 				className="chatterbox-editor-text"
@@ -78,6 +124,7 @@ export function MessageEditor({
 				onChange={(event) => {
 					setText(event.target.value);
 					fitToContent(event.target);
+					if (Platform.isMobile) reveal();
 				}}
 				onKeyDown={onKeyDown}
 			/>
