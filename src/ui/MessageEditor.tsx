@@ -80,27 +80,18 @@ export function MessageEditor({
 	}, []);
 
 	// A phone's keyboard takes its space off the bottom of the conversation,
-	// which leaves the box being typed in below the part still showing. The
-	// phone may also slide the whole page towards where the box used to be,
-	// and all there is to see there is blank. Nothing in Obsidian scrolls the
-	// page itself, so any offset is that, and is undone.
+	// which leaves the box being typed in below the part still showing.
 	useEffect(() => {
 		const textarea = textareaRef.current;
 		const container = textarea ? scrollerOf(textarea) : null;
-		const view = textarea?.ownerDocument.defaultView;
-		if (!Platform.isMobile || !textarea || !container || !view) return;
+		if (!Platform.isMobile || !textarea || !container) return;
 
-		const settle = () => {
-			if (textarea.ownerDocument.activeElement !== textarea) return;
-			if (view.scrollY !== 0) view.scrollTo(0, 0);
-			reveal();
-		};
-		const resizes = new ResizeObserver(settle);
+		const resizes = new ResizeObserver(() => {
+			if (textarea.ownerDocument.activeElement === textarea) reveal();
+		});
 		resizes.observe(container);
-		view.addEventListener('scroll', settle);
 		return () => {
 			resizes.disconnect();
-			view.removeEventListener('scroll', settle);
 		};
 	}, []);
 

@@ -846,8 +846,16 @@
  * down and on desktop, where the variable is never anything else. Pinned
  * drawers are excluded: pinning is a tablet layout where the drawer is
  * position: relative, and `bottom` would shift it rather than resize it.
+ *
+ * Also excluded is the native interface Obsidian 1.16 added on iPhone. There
+ * the sidebar is its own page, and Obsidian pads the bottom of the view by the
+ * keyboard's height itself. Doing both takes the keyboard off twice, which
+ * leaves the conversation no height at all. The condition is copied from the
+ * rule in Obsidian's app.css that adds the padding.
  */
-.is-mobile
+.is-mobile:not(
+		.is-sidebar-web-view.has-native-chrome.is-phone:not(.is-android)
+	)
 	.workspace-drawer:not(.is-pinned):has(
 		.workspace-leaf-content[data-type='chatterbox-panel']
 	) {
