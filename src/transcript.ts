@@ -92,6 +92,9 @@ function serializeAttributes(message: ChatMessage): string {
 
 	if (message.model !== undefined) attributes.push(`model=${message.model}`);
 	if (message.edited === true) attributes.push('edited=true');
+	if (message.cost !== undefined) {
+		attributes.push(`cost=${String(message.cost)}`);
+	}
 
 	const parameters = message.parameters ?? {};
 	if (parameters.temperature !== undefined) {
@@ -294,10 +297,12 @@ function parseAttributes(raw: string): {
 	model?: string;
 	parameters: ChatParameters;
 	edited: boolean;
+	cost?: number;
 } {
 	let id = '';
 	let model: string | undefined;
 	let edited = false;
+	let cost: number | undefined;
 	const parameters: ChatParameters = {};
 
 	for (const match of raw.matchAll(ATTRIBUTE)) {
@@ -310,6 +315,8 @@ function parseAttributes(raw: string): {
 			model = value;
 		} else if (key === 'edited') {
 			edited = parseBoolean(value, key);
+		} else if (key === 'cost') {
+			cost = parseNumber(value, key);
 		} else if (!applyParameter(parameters, key, value)) {
 			throw new TranscriptError(
 				`Unrecognised attribute "${key}" on a message delimiter.`,
@@ -326,6 +333,7 @@ function parseAttributes(raw: string): {
 		parameters,
 		edited,
 		...(model === undefined ? {} : { model }),
+		...(cost === undefined ? {} : { cost }),
 	};
 }
 
@@ -397,7 +405,7 @@ export function parseTranscript(text: string): Transcript {
 				);
 			}
 
-			const { id, model, parameters, edited } = parseAttributes(
+			const { id, model, parameters, edited, cost } = parseAttributes(
 				match[2] ?? '',
 			);
 			current = {
@@ -407,6 +415,7 @@ export function parseTranscript(text: string): Transcript {
 				...(model === undefined ? {} : { model }),
 				...(Object.keys(parameters).length === 0 ? {} : { parameters }),
 				...(edited ? { edited: true } : {}),
+				...(cost === undefined ? {} : { cost }),
 			};
 			continue;
 		}

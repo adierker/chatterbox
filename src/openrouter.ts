@@ -3,6 +3,8 @@ import { ProviderRouting } from './providers';
 
 export const OPENROUTER_URL = 'https://openrouter.ai/api/v1/chat/completions';
 
+const CREDITS_URL = 'https://openrouter.ai/api/v1/credits';
+
 /** Sent so OpenRouter can attribute requests to this plugin. */
 const REFERER = 'https://github.com/adierker/chatterbox';
 const TITLE = 'Chatterbox';
@@ -137,7 +139,9 @@ export function parseSseBuffer(buffer: string): SseParseResult {
 export type StreamDelta =
 	| { kind: 'content'; text: string }
 	| { kind: 'reasoning'; text: string }
-	| { kind: 'finish'; reason: string; native: string | null };
+	| { kind: 'finish'; reason: string; native: string | null }
+	/** What the whole request cost in dollars, sent once at the very end. */
+	| { kind: 'cost'; dollars: number };
 
 /** OpenRouter sent no ending at all — the stream died mid-reply. */
 export const INCOMPLETE = 'incomplete';
@@ -159,14 +163,14 @@ interface StreamChunk {
 		/** The upstream provider's own wording, e.g. Google's "SAFETY". */
 		native_finish_reason?: string | null;
 	}[];
+	usage?: { cost?: number | null } | null;
 	error?: { message?: string };
 }
 
 /**
  * Pulls the deltas out of one SSE payload. A chunk can carry reasoning and
  * content at once, and several reasoning details at once, so this returns a
- * list — empty for payloads that carry no text (role-only openers, usage-only
- * final chunks).
+ * list — empty for payloads that carry nothing of use (role-only openers).
  *
  * @throws if the payload is an error object or is not JSON at all.
  */
@@ -182,10 +186,20 @@ export function extractDeltas(payload: string): StreamDelta[] {
 		throw new Error(chunk.error.message ?? 'Unknown OpenRouter stream error');
 	}
 
-	const choice = chunk.choices?.[0];
-	if (!choice) return [];
-
 	const deltas: StreamDelta[] = [];
+
+	// Read before the choice is looked at: the chunk carrying the usage may
+	// have no choices at all.
+	const cost = chunk.usage?.cost;
+	if (typeof cost === 'number' && Number.isFinite(cost)) {
+		// To the hundred-millionth of a dollar, which drops only the noise a
+		// sum of fractions leaves behind.
+		deltas.push({ kind: 'cost', dollars: Number(cost.toFixed(8)) });
+	}
+
+	const choice = chunk.choices?.[0];
+	if (!choice) return deltas;
+
 	const delta = choice.delta ?? {};
 
 	// reasoning_details is the current field and reasoning the legacy one. The
@@ -317,4 +331,51 @@ export async function* streamCompletion(
 	} finally {
 		reader.releaseLock();
 	}
+}
+
+/**
+ * What is left on the account, from the credits endpoint's reply: everything
+ * bought minus everything spent. Null if either figure is missing.
+ */
+export function parseBalance(body: unknown): number | null {
+	const data = (
+		body as {
+			data?: { total_credits?: unknown; total_usage?: unknown };
+		} | null
+	)?.data;
+	const bought = data?.total_credits;
+	const spent = data?.total_usage;
+	if (typeof bought !== 'number' || typeof spent !== 'number') return null;
+	const left = bought - spent;
+	return Number.isFinite(left) ? left : null;
+}
+
+/** Dollars and cents, with the sign outside: an account can go below zero. */
+export function formatDollars(dollars: number): string {
+	const amount = Math.abs(dollars).toFixed(2);
+	return dollars < 0 && amount !== '0.00' ? `-$${amount}` : `$${amount}`;
+}
+
+/**
+ * What a reply cost. One that cost something never reads as free, however
+ * little it was.
+ */
+export function formatCost(dollars: number): string {
+	return dollars > 0 && dollars < 0.005 ? '<$0.01' : formatDollars(dollars);
+}
+
+/**
+ * Asks OpenRouter what is left on the account. Null means the key is not
+ * allowed to know, which is a normal answer rather than a failure: some
+ * accounts restrict it to management keys.
+ *
+ * @throws if OpenRouter could not be reached or could not answer.
+ */
+export async function fetchBalance(apiKey: string): Promise<number | null> {
+	const response = await fetch(CREDITS_URL, {
+		headers: { Authorization: `Bearer ${apiKey}` },
+	});
+	if (response.status === 401 || response.status === 403) return null;
+	if (!response.ok) throw new Error(await readErrorMessage(response));
+	return parseBalance(await response.json());
 }

@@ -8,11 +8,12 @@ import {
 import { Notice } from 'obsidian';
 import type ChatterboxPlugin from '../main';
 import { ChatMessage, ChatParameters } from '../types';
-import { INCOMPLETE } from '../openrouter';
+import { INCOMPLETE, formatCost, formatDollars } from '../openrouter';
 import { MarkdownContent } from './MarkdownContent';
 import { MessageEditor } from './MessageEditor';
 import { Icon } from './Icon';
 import type { RewindRequest } from './useSession';
+import type { Balance } from './useBalance';
 import {
 	ChatNav,
 	FindBar,
@@ -28,6 +29,7 @@ interface MessageListProps {
 	onEditingChange: (id: string | null) => void;
 	messages: ChatMessage[];
 	streamingId: string | null;
+	balance: Balance;
 	model: string;
 	parameters: ChatParameters;
 	onRewind: (request: RewindRequest) => void;
@@ -45,6 +47,7 @@ export function MessageList({
 	onEditingChange,
 	messages,
 	streamingId,
+	balance,
 	model,
 	parameters,
 	onRewind,
@@ -150,7 +153,7 @@ export function MessageList({
 				ref={attachScroll}
 				onScroll={onScroll}
 			>
-			{messages.map((message) => (
+			{messages.map((message, index) => (
 				<div
 					key={message.id}
 					className={`chatterbox-message chatterbox-${message.role}`}
@@ -206,6 +209,16 @@ export function MessageList({
 							)}
 							{message.id !== streamingId && (
 								<div className="chatterbox-message-actions">
+									{message.role === 'assistant' && (
+										<Money
+											cost={message.cost}
+											balance={
+												index === messages.length - 1
+													? balance
+													: null
+											}
+										/>
+									)}
 									<CopyButton text={message.content} />
 									<button
 										aria-label="Edit this message"
@@ -344,6 +357,39 @@ function Finish({
 	return (
 		<div className="chatterbox-finish">
 			{finishText(finish.reason, finish.native)}
+		</div>
+	);
+}
+
+/**
+ * What a reply cost and, under the latest one, what is left on the account.
+ * Only there because it describes now, not the reply it sits under.
+ */
+function Money({
+	cost,
+	balance,
+}: {
+	cost: number | undefined;
+	balance: Balance | null;
+}) {
+	const left = balance?.left ?? null;
+	if (cost === undefined && left === null) return null;
+
+	return (
+		<div className="chatterbox-money">
+			{cost !== undefined && (
+				<span title="What OpenRouter charged for this reply, including everything sent with it">
+					{formatCost(cost)} this reply
+				</span>
+			)}
+			{left !== null && (
+				<button
+					title="Left on your OpenRouter account. Click to check again."
+					onClick={balance?.refresh}
+				>
+					{formatDollars(left)} left
+				</button>
+			)}
 		</div>
 	);
 }

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { buildRequestBody, extractDeltas, parseSseBuffer } from './openrouter';
+import {
+	buildRequestBody,
+	extractDeltas,
+	formatCost,
+	formatDollars,
+	parseBalance,
+	parseSseBuffer,
+} from './openrouter';
 
 describe('buildRequestBody', () => {
 	const base = { model: 'vendor/model-a', messages: [] };
@@ -272,10 +279,27 @@ describe('extractDeltas', () => {
 		assert.deepEqual(extractDeltas(payload), []);
 	});
 
-	it('returns nothing for a usage-only final chunk', () => {
-		const payload = '{"choices":[],"usage":{"total_tokens":12}}';
-		assert.deepEqual(extractDeltas(payload), []);
+	it('reads the cost, with or without a choice beside it', () => {
+		const cost = [{ kind: 'cost', dollars: 0.0125 }];
+		assert.deepEqual(
+			extractDeltas('{"choices":[],"usage":{"cost":0.0125}}'),
+			cost,
+		);
+		assert.deepEqual(
+			extractDeltas('{"choices":[{"delta":{}}],"usage":{"cost":0.0125}}'),
+			cost,
+		);
 	});
+
+	it('returns nothing for usage that does not say what it cost', () => {
+		for (const usage of ['{"total_tokens":12}', '{"cost":null}', 'null']) {
+			assert.deepEqual(
+				extractDeltas(`{"choices":[],"usage":${usage}}`),
+				[],
+			);
+		}
+	});
+
 
 	it('throws with the message from a mid-stream error object', () => {
 		const payload = '{"error":{"code":429,"message":"Rate limited"}}';
@@ -311,5 +335,50 @@ describe('why a reply ended', () => {
 		assert.deepEqual(extractDeltas(payload), [
 			{ kind: 'content', text: 'mid' },
 		]);
+	});
+});
+
+describe('parseBalance', () => {
+	it('subtracts what was spent from what was bought', () => {
+		const body = { data: { total_credits: 10, total_usage: 2.5 } };
+		assert.equal(parseBalance(body), 7.5);
+	});
+
+	it('can go below zero', () => {
+		const body = { data: { total_credits: 1, total_usage: 1.5 } };
+		assert.equal(parseBalance(body), -0.5);
+	});
+
+	it('is null when a figure is missing or not a number', () => {
+		for (const body of [
+			null,
+			{},
+			{ data: {} },
+			{ data: { total_credits: 10 } },
+			{ data: { total_credits: '10', total_usage: 1 } },
+		]) {
+			assert.equal(parseBalance(body), null);
+		}
+	});
+});
+
+describe('formatDollars', () => {
+	it('shows dollars and cents', () => {
+		assert.equal(formatDollars(7.5), '$7.50');
+		assert.equal(formatDollars(0), '$0.00');
+	});
+
+	it('puts the sign before the dollar, and never on zero', () => {
+		assert.equal(formatDollars(-0.5), '-$0.50');
+		assert.equal(formatDollars(-0.001), '$0.00');
+	});
+});
+
+describe('formatCost', () => {
+	it('never shows a charge as free', () => {
+		assert.equal(formatCost(0), '$0.00');
+		assert.equal(formatCost(0.0001), '<$0.01');
+		assert.equal(formatCost(0.006), '$0.01');
+		assert.equal(formatCost(1.5), '$1.50');
 	});
 });

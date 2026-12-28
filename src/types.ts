@@ -63,6 +63,12 @@ export interface ChatMessage {
 	 */
 	finish?: { reason: string; native: string | null };
 	/**
+	 * What the request behind this reply cost, in dollars: everything sent as
+	 * well as everything generated. Absent when OpenRouter never said, as for a
+	 * reply that was stopped.
+	 */
+	cost?: number;
+	/**
 	 * Parameters in effect when this text was produced. Stamped per message so
 	 * changing settings mid-chat does not rewrite the history of what actually
 	 * generated the earlier responses (SPEC §10 Q6).

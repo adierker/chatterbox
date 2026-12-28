@@ -7,6 +7,7 @@ import { HistoryModal } from '../historyModal';
 import { renameChat, starChat } from '../chatFile';
 import { resolveDrop } from '../vault';
 import { useSession } from './useSession';
+import { useBalance } from './useBalance';
 import { ControlBar, Drawer } from './ControlBar';
 import { Icon } from './Icon';
 import type { ChatNav } from './ChatNavigation';
@@ -38,6 +39,7 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 		setFindOpen(false);
 	}, []);
 	const streaming = session.streamingId !== null;
+	const balance = useBalance(plugin, streaming);
 
 	// Typing is the main event; an open drawer gets out of the way for it.
 	const closeDrawers = useCallback(() => {
@@ -297,6 +299,7 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 				onEditingChange={setEditingId}
 				messages={session.messages}
 				streamingId={session.streamingId}
+				balance={balance}
 				model={session.model}
 				parameters={session.parameters}
 				onRewind={session.rewind}

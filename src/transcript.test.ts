@@ -382,3 +382,29 @@ describe('starred', () => {
 		assert.equal(serializeTranscript(parseTranscript(starred)), starred);
 	});
 });
+
+describe('cost', () => {
+	const withCost = (cost: string) =>
+		CANONICAL.replace(
+			'model=vendor/model-a temperature',
+			`model=vendor/model-a cost=${cost} temperature`,
+		);
+
+	it('round-trips, down to very small amounts', () => {
+		for (const cost of ['0.0125', '0', '1.5', '3e-7']) {
+			const file = withCost(cost);
+			const transcript = parseTranscript(file);
+			assert.equal(transcript.messages[1]?.cost, Number(cost));
+			assert.equal(serializeTranscript(transcript), file);
+		}
+	});
+
+	it('is absent, not zero, on a reply without one', () => {
+		const reply = parseTranscript(CANONICAL).messages[1];
+		assert.equal(reply !== undefined && 'cost' in reply, false);
+	});
+
+	it('rejects one that is not a number', () => {
+		assert.throws(() => parseTranscript(withCost('cheap')), TranscriptError);
+	});
+});

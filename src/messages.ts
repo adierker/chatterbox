@@ -64,6 +64,17 @@ export function setFinish(
 	);
 }
 
+/** Records what one reply cost, identified by id. */
+export function setCost(
+	messages: readonly ChatMessage[],
+	id: string,
+	cost: number,
+): ChatMessage[] {
+	return messages.map((message) =>
+		message.id === id ? { ...message, cost } : message,
+	);
+}
+
 /** Appends streamed thinking to one message, identified by id. */
 export function appendReasoning(
 	messages: readonly ChatMessage[],

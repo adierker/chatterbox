@@ -14,6 +14,7 @@ import {
 	appendReasoning,
 	createMessage,
 	keepIds,
+	setCost,
 	setFinish,
 	sharedPrefix,
 } from '../messages';
@@ -504,6 +505,13 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 					update((previous) => {
 						if (delta.kind === 'finish') {
 							return setFinish(previous, assistant.id, delta);
+						}
+						if (delta.kind === 'cost') {
+							return setCost(
+								previous,
+								assistant.id,
+								delta.dollars,
+							);
 						}
 						return delta.kind === 'reasoning'
 							? appendReasoning(

@@ -432,9 +432,15 @@
 
 .chatterbox-message-actions {
 	display: flex;
+	flex-wrap: wrap;
 	justify-content: flex-end;
 	gap: var(--size-4-1);
 	margin-top: var(--size-4-1);
+}
+
+/* The buttons fade in on hover rather than the row, because the figures at its
+   start are there to be glanced at and always show. */
+.chatterbox-message-actions button {
 	opacity: 0;
 	transition: opacity 100ms ease-in;
 }
@@ -447,8 +453,9 @@
 	margin-right: calc(var(--size-4-8) + var(--size-4-1));
 }
 
-.chatterbox-message:hover .chatterbox-message-actions,
-.chatterbox-message:focus-within .chatterbox-message-actions {
+.chatterbox-message-actions .chatterbox-money button,
+.chatterbox-message:hover .chatterbox-message-actions button,
+.chatterbox-message:focus-within .chatterbox-message-actions button {
 	opacity: 1;
 }
 
@@ -461,9 +468,37 @@
 	cursor: pointer;
 }
 
+/* Takes the space the buttons leave. Where both figures do not fit in it they
+   stack, and where not even one does they get a line of their own, so that
+   neither is ever cut off. */
+.chatterbox-money {
+	display: flex;
+	flex-wrap: wrap;
+	align-content: center;
+	column-gap: var(--size-4-2);
+	flex: 1 1 min-content;
+	font-size: var(--font-smallest);
+	font-variant-numeric: tabular-nums;
+	line-height: 1.2;
+	white-space: nowrap;
+	color: var(--text-faint);
+}
+
+.chatterbox-message-actions .chatterbox-money button {
+	height: auto;
+	padding: 0;
+	font: inherit;
+	color: inherit;
+}
+
 .chatterbox-message-actions button:hover {
 	color: var(--text-normal);
 	background-color: var(--background-modifier-hover);
+}
+
+.chatterbox-message-actions .chatterbox-money button:hover {
+	background: none;
+	color: var(--text-normal);
 }
 
 .chatterbox-editor {
@@ -730,7 +765,7 @@
 
 /* No hover on a touch screen, so the edit and regenerate controls would
    otherwise be permanently invisible there. */
-.is-mobile .chatterbox-message-actions {
+.is-mobile .chatterbox-message-actions button {
 	opacity: 1;
 }
 
