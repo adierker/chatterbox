@@ -120,31 +120,57 @@ export function forkParentLabel(
 	return counter === undefined ? 'the original' : `fork ${counter}`;
 }
 
-/**
- * History order. The date prefix is the day a chat began or diverged, which
- * never changes, unlike a file's modified time, which moves whenever a chat is
- * saved for any reason. Newest day first; within a day, chats by title, each
- * one's forks newest first with the original last. Files without a prefix
- * have nothing to go on but modified time, and sort below everything dated.
- */
-export function compareChats(
-	a: { title: string; modified: number },
-	b: { title: string; modified: number },
-): number {
-	const left = sortKey(a.title);
-	const right = sortKey(b.title);
+// Built once: making one per comparison is most of the cost of sorting a large
+// folder.
+const byName = new Intl.Collator(undefined, {
+	numeric: true,
+	sensitivity: 'base',
+});
 
-	if (left.date === '' || right.date === '') {
-		if (left.date !== right.date) return left.date === '' ? 1 : -1;
-		return b.modified - a.modified;
+/**
+ * Chats in history order. The date prefix is the day a chat began or diverged,
+ * which never changes, unlike a file's modified time, which moves whenever a
+ * chat is saved for any reason. So days come first, newest at the top, and the
+ * modified time only decides the order within one: the chat saved last leads.
+ * A chat and its forks from the same day stay together, placed by whichever
+ * was saved last, newest fork first and the original last. Files without a
+ * prefix have nothing to go on but modified time, and go below everything
+ * dated.
+ */
+export function orderChats<T extends { title: string; modified: number }>(
+	chats: readonly T[],
+): T[] {
+	const keyed = chats.map((chat) => ({ chat, ...sortKey(chat.title) }));
+
+	const familyOf = (key: { date: string; base: string }) =>
+		`${key.date} ${key.base.toLowerCase()}`;
+	const lastSaved = new Map<string, number>();
+	for (const entry of keyed) {
+		const family = familyOf(entry);
+		lastSaved.set(
+			family,
+			Math.max(lastSaved.get(family) ?? 0, entry.chat.modified),
+		);
 	}
-	if (left.date !== right.date) return left.date < right.date ? 1 : -1;
-	const byBase = left.base.localeCompare(right.base, undefined, {
-		numeric: true,
-		sensitivity: 'base',
-	});
-	if (byBase !== 0) return byBase;
-	return right.fork - left.fork;
+
+	return keyed
+		.sort((a, b) => {
+			if (a.date === '' || b.date === '') {
+				if (a.date !== b.date) return a.date === '' ? 1 : -1;
+				return b.chat.modified - a.chat.modified;
+			}
+			if (a.date !== b.date) return a.date < b.date ? 1 : -1;
+			const saved =
+				(lastSaved.get(familyOf(b)) ?? 0) -
+				(lastSaved.get(familyOf(a)) ?? 0);
+			if (saved !== 0) return saved;
+			// Saved at the same moment: by name, which also keeps two such
+			// families from interleaving.
+			const bases = byName.compare(a.base, b.base);
+			if (bases !== 0) return bases;
+			return b.fork - a.fork;
+		})
+		.map((entry) => entry.chat);
 }
 
 function sortKey(title: string): { date: string; base: string; fork: number } {

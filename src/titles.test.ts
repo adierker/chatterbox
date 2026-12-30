@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
-	compareChats,
 	dayFolderOf,
 	UNTITLED,
 	datePrefix,
@@ -9,6 +8,7 @@ import {
 	existingDatePrefix,
 	forkParentLabel,
 	forkTitle,
+	orderChats,
 	sanitizeTitle,
 	stripDatePrefix,
 	uniqueTitle,
@@ -220,12 +220,14 @@ describe('forkParentLabel', () => {
 	});
 });
 
-describe('compareChats', () => {
+describe('orderChats', () => {
 	const order = (titles: [string, number?][]) =>
-		titles
-			.map(([title, modified]) => ({ title, modified: modified ?? 0 }))
-			.sort(compareChats)
-			.map((chat) => chat.title);
+		orderChats(
+			titles.map(([title, modified]) => ({
+				title,
+				modified: modified ?? 0,
+			})),
+		).map((chat) => chat.title);
 
 	it('puts the newest day first, whatever was saved last', () => {
 		assert.deepEqual(
@@ -254,7 +256,35 @@ describe('compareChats', () => {
 		);
 	});
 
-	it('lists different chats on one day by title', () => {
+	it('puts the chat saved last at the top of its day', () => {
+		assert.deepEqual(
+			order([
+				['24-05-27 - Alpha', 1],
+				['24-05-27 - Bravo', 2],
+				['24-05-27 - Charlie', 3],
+			]),
+			['24-05-27 - Charlie', '24-05-27 - Bravo', '24-05-27 - Alpha'],
+		);
+	});
+
+	it('keeps forks with their original, placed by the latest save', () => {
+		assert.deepEqual(
+			order([
+				['24-05-27 - Alpha', 1],
+				['24-05-27 - Alpha (fork 2)', 9],
+				['24-05-27 - Alpha (fork 3)', 2],
+				['24-05-27 - Bravo', 5],
+			]),
+			[
+				'24-05-27 - Alpha (fork 3)',
+				'24-05-27 - Alpha (fork 2)',
+				'24-05-27 - Alpha',
+				'24-05-27 - Bravo',
+			],
+		);
+	});
+
+	it('goes by title for chats saved at the same moment', () => {
 		assert.deepEqual(
 			order([
 				['24-05-27 - Zebra'],

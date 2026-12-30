@@ -10,6 +10,12 @@ import {
 import { ChatSummary, deleteChat, listChats } from './chatFile';
 import { forkParentLabel } from './titles';
 
+// Rows drawn at a time. Drawing every chat in a large folder takes long enough
+// to hold up typing, and only a screenful is ever visible.
+const BATCH = 60;
+// How close to the end of the drawn rows, in pixels, before more are added.
+const NEAR_END = 400;
+
 /**
  * History browser (SPEC §4.5): every saved chat, newest first, filterable by
  * title and by star, with fork parentage shown and deletion through the trash.
@@ -22,6 +28,11 @@ export class HistoryModal extends Modal {
 	/** Starts off every time the history opens. */
 	private starredOnly = false;
 	private listEl!: HTMLElement;
+	/** Every chat in order, read once and kept until the folder changes. */
+	private chats: ChatSummary[] = [];
+	/** The ones passing the filters, of which the first `drawn` have rows. */
+	private matches: ChatSummary[] = [];
+	private drawn = 0;
 	/** Vault subscriptions, released on close. Modal is not a Component, so
 	 *  there is no registerEvent to do it automatically. */
 	private watchers: EventRef[] = [];
@@ -47,10 +58,16 @@ export class HistoryModal extends Modal {
 			cls: 'chatterbox-history-search',
 			attr: { placeholder: 'Filter by title' },
 		});
-		search.addEventListener('input', () => {
-			this.filter = search.value.toLowerCase();
-			this.renderList();
-		});
+		// Waits for a pause, so a word typed quickly filters once.
+		const applyFilter = debounce(
+			() => {
+				this.filter = search.value.toLowerCase();
+				this.renderList();
+			},
+			120,
+			true,
+		);
+		search.addEventListener('input', applyFilter);
 
 		const starredOnly = controls.createEl('button', {
 			cls: 'chatterbox-history-starred-only',
@@ -66,7 +83,13 @@ export class HistoryModal extends Modal {
 		});
 
 		this.listEl = this.contentEl.createDiv('chatterbox-history-list');
-		this.renderList();
+		this.listEl.addEventListener('scroll', () => {
+			const { scrollHeight, scrollTop, clientHeight } = this.listEl;
+			if (scrollHeight - scrollTop - clientHeight < NEAR_END) {
+				this.drawMore();
+			}
+		});
+		this.reload();
 		search.focus();
 
 		// The list was built once and then went stale. Sync can land a chat
@@ -78,7 +101,7 @@ export class HistoryModal extends Modal {
 		// every row. Only membership changes are watched: `modify` fires for
 		// every save of the chat being streamed into right now.
 		const refresh = debounce(() => {
-			this.renderList();
+			this.reload();
 		}, 300);
 		this.watchers.push(
 			this.app.vault.on('create', refresh),
@@ -93,16 +116,26 @@ export class HistoryModal extends Modal {
 		this.contentEl.empty();
 	}
 
-	private renderList(): void {
-		this.listEl.empty();
+	/** Rereads the folder, keeping the reader's place in the list. */
+	private reload(): void {
+		this.chats = listChats(this.app, this.folder);
+		const place = this.listEl.scrollTop;
+		this.renderList(this.drawn);
+		this.listEl.scrollTop = place;
+	}
 
-		const chats = listChats(this.app, this.folder).filter(
+	/** Shows the chats passing the filters, from the top. */
+	private renderList(atLeast = 0): void {
+		this.listEl.empty();
+		this.listEl.scrollTop = 0;
+		this.drawn = 0;
+		this.matches = this.chats.filter(
 			(chat) =>
 				(!this.starredOnly || chat.starred) &&
 				chat.title.toLowerCase().includes(this.filter),
 		);
 
-		if (chats.length === 0) {
+		if (this.matches.length === 0) {
 			this.listEl.createDiv({
 				cls: 'chatterbox-history-empty',
 				text:
@@ -115,7 +148,15 @@ export class HistoryModal extends Modal {
 			return;
 		}
 
-		for (const chat of chats) this.renderRow(chat);
+		do this.drawMore();
+		while (this.drawn < Math.min(atLeast, this.matches.length));
+	}
+
+	/** Adds the next batch of rows, if there are any left. */
+	private drawMore(): void {
+		const next = this.matches.slice(this.drawn, this.drawn + BATCH);
+		this.drawn += next.length;
+		for (const chat of next) this.renderRow(chat);
 	}
 
 	private renderRow(chat: ChatSummary): void {
@@ -201,6 +242,6 @@ export class HistoryModal extends Modal {
 
 	private async confirmDelete(chat: ChatSummary): Promise<void> {
 		await deleteChat(this.app, chat.file);
-		this.renderList();
+		this.reload();
 	}
 }

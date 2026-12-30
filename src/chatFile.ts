@@ -6,12 +6,12 @@ import {
 	serializeTranscript,
 } from './transcript';
 import {
-	compareChats,
 	dayFolderOf,
 	datePrefix,
 	deriveTitle,
 	existingDatePrefix,
 	forkTitle,
+	orderChats,
 	stripDatePrefix,
 	uniqueTitle,
 } from './titles';
@@ -72,17 +72,17 @@ export function listChatFiles(app: App, folder: string): TFile[] {
 		.filter((file) => isChatFile(file, folder));
 }
 
-/** Newest first, by date prefix (see compareChats). Unreadable files are listed, not hidden. */
+/** Newest first (see orderChats). Unreadable files are listed, not hidden. */
 export function listChats(app: App, folder: string): ChatSummary[] {
-	return listChatFiles(app, folder)
-		.map((file) => ({
+	return orderChats(
+		listChatFiles(app, folder).map((file) => ({
 			file,
 			title: file.basename,
 			modified: file.stat.mtime,
 			forkedFrom: forkParentOf(app, file),
 			starred: frontmatterOf(app, file)['starred'] === true,
-		}))
-		.sort(compareChats);
+		})),
+	);
 }
 
 /**
