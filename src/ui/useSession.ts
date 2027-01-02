@@ -65,9 +65,6 @@ export interface RewindRequest {
 	mode: RewindMode;
 	/** New text, or undefined to resend the message unchanged. */
 	content?: string;
-	/** Model to use from here on; defaults to the current one. */
-	model?: string;
-	parameters?: ChatParameters;
 }
 
 export interface Session {
@@ -606,8 +603,8 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 				return;
 			}
 
-			const nextModel = request.model ?? modelRef.current;
-			const nextParameters = request.parameters ?? parametersRef.current;
+			const nextModel = modelRef.current;
+			const nextParameters = parametersRef.current;
 
 			const issues = validateParameters(nextParameters);
 			if (issues.length > 0) {
@@ -656,10 +653,6 @@ export function useSession(plugin: ChatterboxPlugin): Session {
 
 				// 3. Only now does the panel lose anything.
 				update(() => plan.messages);
-				modelRef.current = nextModel;
-				setModel(nextModel);
-				parametersRef.current = nextParameters;
-				setParametersState(nextParameters);
 				dirtyRef.current = true;
 
 				if (!plan.sends) {

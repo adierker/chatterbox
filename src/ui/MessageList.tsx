@@ -6,11 +6,11 @@ import {
 	useState,
 } from 'react';
 import { Notice } from 'obsidian';
-import type ChatterboxPlugin from '../main';
-import { ChatMessage, ChatParameters } from '../types';
+import { ChatMessage } from '../types';
 import { INCOMPLETE, formatCost, formatDollars } from '../openrouter';
 import { MarkdownContent } from './MarkdownContent';
 import { MessageEditor } from './MessageEditor';
+import { FOLLOW_SLACK, keepsFollowing } from '../navigation';
 import { Icon } from './Icon';
 import type { RewindRequest } from './useSession';
 import type { Balance } from './useBalance';
@@ -23,15 +23,15 @@ import {
 } from './ChatNavigation';
 
 interface MessageListProps {
-	plugin: ChatterboxPlugin;
 	/** Controlled by the panel so commands can open an editor too. */
 	editingId: string | null;
 	onEditingChange: (id: string | null) => void;
 	messages: ChatMessage[];
 	streamingId: string | null;
 	balance: Balance;
-	model: string;
-	parameters: ChatParameters;
+	onEditorFocus: () => void;
+	/** Whether the navigation buttons are on screen. */
+	showNavigation: boolean;
 	onRewind: (request: RewindRequest) => void;
 	/** Filled in here so the panel's commands can move the view. */
 	navRef: RefObject<ChatNav | null>;
@@ -42,14 +42,13 @@ interface MessageListProps {
 }
 
 export function MessageList({
-	plugin,
 	editingId,
 	onEditingChange,
 	messages,
 	streamingId,
 	balance,
-	model,
-	parameters,
+	onEditorFocus,
+	showNavigation,
 	onRewind,
 	navRef,
 	findOpen,
@@ -76,7 +75,68 @@ export function MessageList({
 		setFollowing(value);
 	};
 
+	// Where the view last was, to tell the reader moving from content growing.
+	const lastTopRef = useRef(0);
+	const pinToEnd = useCallback((element: HTMLElement) => {
+		element.scrollTop = element.scrollHeight;
+		lastTopRef.current = element.scrollTop;
+	}, []);
+
+	/**
+	 * Follows the end as it moves, unless the reader has just moved up. New
+	 * text can arrive before the browser reports that they did.
+	 */
+	const followEnd = useCallback(
+		(element: HTMLElement) => {
+			if (!followingRef.current) return;
+			const moved = element.scrollTop - lastTopRef.current;
+			if (keepsFollowing(true, distanceFromBottom(element), moved)) {
+				pinToEnd(element);
+			}
+		},
+		[pinToEnd],
+	);
+
 	const { stops, refresh } = useNavStops(scrollEl);
+
+	// The end also moves when nothing was said: a panel opens, the keyboard
+	// comes up, a finished reply is drawn as markdown. Someone at the end stays
+	// at the end through all of it, and anyone further up is left alone.
+	const editing = editingId !== null;
+	useEffect(() => {
+		if (!scrollEl || editing) return;
+		const resizes = new ResizeObserver(() => {
+			followEnd(scrollEl);
+		});
+		const watch = () => {
+			resizes.disconnect();
+			resizes.observe(scrollEl);
+			for (const child of Array.from(scrollEl.children)) {
+				resizes.observe(child);
+			}
+		};
+		const additions = new MutationObserver(watch);
+		additions.observe(scrollEl, { childList: true });
+		watch();
+		return () => {
+			additions.disconnect();
+			resizes.disconnect();
+		};
+	}, [scrollEl, editing, followEnd]);
+
+	/**
+	 * Opening a finished reply's thinking grows the chat right where the reader
+	 * is looking, so the view holds still for it instead of going to the end.
+	 */
+	const onThinkingClick = () => {
+		if (streamingId === null) setFollow(false);
+	};
+	const onThinkingToggled = () => {
+		const element = scrollRef.current;
+		if (element && streamingId === null) {
+			setFollow(distanceFromBottom(element) < FOLLOW_SLACK);
+		}
+	};
 
 	/**
 	 * Follow new output only while the reader is already at the bottom. A long
@@ -87,7 +147,15 @@ export function MessageList({
 		const element = scrollRef.current;
 		if (!element) return;
 
-		setFollow(distanceFromBottom(element) < FOLLOW_SLACK);
+		const moved = element.scrollTop - lastTopRef.current;
+		lastTopRef.current = element.scrollTop;
+		setFollow(
+			keepsFollowing(
+				followingRef.current,
+				distanceFromBottom(element),
+				moved,
+			),
+		);
 		refresh();
 	};
 
@@ -101,10 +169,12 @@ export function MessageList({
 			countRef.current = messages.length;
 			followingRef.current = true;
 			setFollowing(true);
+			pinToEnd(element);
+			return;
 		}
 
-		if (followingRef.current) element.scrollTop = element.scrollHeight;
-	}, [messages, editingId]);
+		followEnd(element);
+	}, [messages, editingId, pinToEnd, followEnd]);
 
 	// An edit target that vanished (a rewind landed) must not stay open.
 	useEffect(() => {
@@ -116,7 +186,7 @@ export function MessageList({
 	const jumpToLatest = () => {
 		const element = scrollRef.current;
 		if (!element) return;
-		element.scrollTop = element.scrollHeight;
+		pinToEnd(element);
 		setFollow(true);
 	};
 	const moves = navMoves(scrollEl, jumpToLatest);
@@ -140,7 +210,9 @@ export function MessageList({
 	}
 
 	return (
-		<div className="chatterbox-message-area">
+		<div
+			className={`chatterbox-message-area${showNavigation ? ' chatterbox-has-nav' : ''}`}
+		>
 			{findOpen && (
 				<FindBar
 					container={scrollEl}
@@ -167,21 +239,17 @@ export function MessageList({
 
 					{editingId === message.id ? (
 						<MessageEditor
-							plugin={plugin}
 							message={message}
-							model={model}
-							parameters={parameters}
+							onFocus={onEditorFocus}
 							onCancel={() => {
 								onEditingChange(null);
 							}}
-							onSubmit={(content, nextModel, nextParameters) => {
+							onSubmit={(content) => {
 								onEditingChange(null);
 								onRewind({
 									messageId: message.id,
 									mode: 'edit',
 									content,
-									model: nextModel,
-									parameters: nextParameters,
 								});
 							}}
 						/>
@@ -199,6 +267,8 @@ export function MessageList({
 									message.id === streamingId &&
 									message.content === ''
 								}
+								onClick={onThinkingClick}
+								onToggled={onThinkingToggled}
 							/>
 							<Body
 								message={message}
@@ -254,7 +324,9 @@ export function MessageList({
 			))}
 			</div>
 
-			<NavStack stops={stops} atBottom={following} moves={moves} />
+			{showNavigation && (
+				<NavStack stops={stops} atBottom={following} moves={moves} />
+			)}
 		</div>
 	);
 }
@@ -271,9 +343,14 @@ export function MessageList({
 function Reasoning({
 	text,
 	thinking,
+	onClick,
+	onToggled,
 }: {
 	text: string | undefined;
 	thinking: boolean;
+	/** Just before the reader opens or closes it, and just after. */
+	onClick: () => void;
+	onToggled: () => void;
 }) {
 	// null means "follow the stream"; true or false is the reader overriding it.
 	const [override, setOverride] = useState<boolean | null>(null);
@@ -292,10 +369,12 @@ function Reasoning({
 				// This fires for programmatic changes too, where the element
 				// already agrees with `open`. Only a disagreement is a click.
 				const next = event.currentTarget.open;
-				if (next !== open) setOverride(next);
+				if (next === open) return;
+				setOverride(next);
+				onToggled();
 			}}
 		>
-			<summary>Thinking</summary>
+			<summary onClick={onClick}>Thinking</summary>
 			{/* Kept on one line: this is a <pre>, and stray indentation in the
 			    markup would be part of the text. */}
 			<pre ref={trace.ref} onScroll={trace.onScroll}>{text}</pre>
@@ -398,9 +477,6 @@ function distanceFromBottom(element: HTMLElement): number {
 	return element.scrollHeight - element.scrollTop - element.clientHeight;
 }
 
-/** How far from the bottom of the conversation still counts as following it. */
-const FOLLOW_SLACK = 64;
-
 /**
  * Tighter inside the thinking box, which is a fraction of the panel's height:
  * 64px there is several lines, so nudging up a line or two would not release
@@ -489,6 +565,9 @@ function Body({
 	message: ChatMessage;
 	streaming: boolean;
 }) {
+	// Whether this reply came in while on screen, rather than from a file.
+	const [arrivedLive] = useState(streaming);
+
 	if (streaming || message.role === 'user') {
 		// Plain text while streaming: re-running MarkdownRenderer on every
 		// token is too expensive for a long response. It renders as markdown
@@ -501,5 +580,10 @@ function Body({
 		);
 	}
 
-	return <MarkdownContent markdown={message.content} />;
+	return (
+		<MarkdownContent
+			markdown={message.content}
+			replacesPlainText={arrivedLive}
+		/>
+	);
 }

@@ -1,22 +1,14 @@
 import { KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { Platform } from 'obsidian';
-import type ChatterboxPlugin from '../main';
-import { ChatMessage, ChatParameters } from '../types';
-import { ParameterControls } from './ParameterControls';
-import { withDefaults } from '../parameters';
+import { ChatMessage } from '../types';
 import { revealCaret } from './caret';
 
 interface MessageEditorProps {
-	plugin: ChatterboxPlugin;
 	message: ChatMessage;
-	model: string;
-	parameters: ChatParameters;
-	onSubmit: (
-		content: string,
-		model: string,
-		parameters: ChatParameters,
-	) => void;
+	onSubmit: (content: string) => void;
 	onCancel: () => void;
+	/** Fired when the text takes focus, so open drawers can collapse. */
+	onFocus: () => void;
 }
 
 /** The scrolling conversation an editor sits in. */
@@ -25,23 +17,18 @@ function scrollerOf(element: HTMLElement): HTMLElement | null {
 }
 
 /**
- * Editing a message in place (SPEC §4.4). For a user's own message, the model and
- * every parameter can change in the same action as the text — going back to
- * edit a prompt is often about wanting a different model or temperature, not
- * different wording, and it should take one send, not two.
+ * Editing a message in place (SPEC §4.4). Only the text is edited here. The
+ * model and settings are the ones in the bar above the composer, read when the
+ * edit is sent, so there is one place to change them and one answer to what a
+ * resend will use.
  */
 export function MessageEditor({
-	plugin,
 	message,
-	model,
-	parameters,
 	onSubmit,
 	onCancel,
+	onFocus,
 }: MessageEditorProps) {
 	const [text, setText] = useState(message.content);
-	const [draftModel, setDraftModel] = useState(model);
-	const [draftParameters, setDraftParameters] = useState(parameters);
-	const [showSettings, setShowSettings] = useState(false);
 	const editorRef = useRef<HTMLDivElement>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -102,7 +89,7 @@ export function MessageEditor({
 		}
 		if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
 			event.preventDefault();
-			onSubmit(text, draftModel, draftParameters);
+			onSubmit(text);
 		}
 	};
 
@@ -118,56 +105,15 @@ export function MessageEditor({
 					if (Platform.isMobile) reveal();
 				}}
 				onKeyDown={onKeyDown}
+				onFocus={onFocus}
 			/>
 
-			{!isReply && showSettings && (
-				<div className="chatterbox-editor-settings">
-					<select
-						className="dropdown"
-						value={draftModel}
-						onChange={(event) => {
-							setDraftModel(event.target.value);
-						}}
-					>
-						{plugin.settings.models.map((option) => (
-							<option key={option} value={option}>
-								{option}
-							</option>
-						))}
-					</select>
-					<ParameterControls
-						parameters={draftParameters}
-						model={draftModel}
-						effortOptions={plugin.settings.effortOptions}
-						onChange={setDraftParameters}
-						onRestoreDefaults={() => {
-							setDraftParameters(
-								withDefaults(plugin.settings.defaultParameters),
-							);
-						}}
-						onClear={() => {
-							setDraftParameters({});
-						}}
-					/>
-				</div>
-			)}
-
 			<div className="chatterbox-editor-actions">
-				{!isReply && (
-					<button
-						onClick={() => {
-							setShowSettings((open) => !open);
-						}}
-					>
-						{showSettings ? 'Hide settings' : 'Model & settings'}
-					</button>
-				)}
-				<span className="chatterbox-editor-spacer" />
 				<button onClick={onCancel}>Cancel</button>
 				<button
 					className="mod-cta"
 					onClick={() => {
-						onSubmit(text, draftModel, draftParameters);
+						onSubmit(text);
 					}}
 				>
 					{isReply ? 'Save' : 'Send'}
@@ -177,7 +123,7 @@ export function MessageEditor({
 			<div className="chatterbox-hint">
 				{isReply
 					? 'Saving keeps your text, drops anything after it, and forks — the original reply stays on disk.'
-					: 'Sending drops everything after this message and forks; the original conversation stays on disk.'}
+					: 'Sends with the model and settings below. Drops everything after this message and forks; the original conversation stays on disk.'}
 			</div>
 		</div>
 	);

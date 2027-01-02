@@ -3,9 +3,9 @@ import { effortOptionsFor, EffortOptions } from '../parameters';
 
 interface ParameterControlsProps {
 	parameters: ChatParameters;
-	/** Per-chat system prompt. Omitted in the message editor. */
-	systemPrompt?: string;
-	onSystemPromptChange?: (prompt: string) => void;
+	/** Per-chat system prompt. */
+	systemPrompt: string;
+	onSystemPromptChange: (prompt: string) => void;
 	model: string;
 	effortOptions: EffortOptions;
 	onChange: (parameters: ChatParameters) => void;
@@ -55,23 +55,21 @@ export function ParameterControls({
 
 	return (
 		<div className="chatterbox-parameters">
-			{systemPrompt !== undefined && onSystemPromptChange !== undefined && (
-				<label className="chatterbox-param-block">
-					<span>
-						System prompt{' '}
-						<span className="chatterbox-hint">this chat only</span>
-					</span>
-					<textarea
-						className="chatterbox-system-prompt"
-						rows={4}
-						placeholder="Inherited from settings when a chat starts"
-						value={systemPrompt}
-						onChange={(event) => {
-							onSystemPromptChange(event.target.value);
-						}}
-					/>
-				</label>
-			)}
+			<label className="chatterbox-param-block">
+				<span>
+					System prompt{' '}
+					<span className="chatterbox-hint">this chat only</span>
+				</span>
+				<textarea
+					className="chatterbox-system-prompt"
+					rows={4}
+					placeholder="Inherited from settings when a chat starts"
+					value={systemPrompt}
+					onChange={(event) => {
+						onSystemPromptChange(event.target.value);
+					}}
+				/>
+			</label>
 
 			{/*
 			  * step is "any" on the fractional fields: a fixed step makes the

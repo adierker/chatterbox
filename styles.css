@@ -11,6 +11,9 @@
  * conversation has to opt back in explicitly or none of it can be selected.
  */
 .chatterbox-messages {
+	/* The panel keeps its own place at the end. The browser's version of that
+	   shifts the view when a thinking box is opened. */
+	overflow-anchor: none;
 	user-select: text;
 	-webkit-user-select: text;
 	cursor: auto;
@@ -54,6 +57,13 @@
 
 .chatterbox-waiting {
 	color: var(--text-faint);
+}
+
+/* Takes no room until it is ready to replace what is on screen. */
+.chatterbox-rendering {
+	height: 0;
+	overflow: hidden;
+	visibility: hidden;
 }
 
 /* MarkdownRenderer wraps content in <p>; trim the outer margins. */
@@ -378,10 +388,17 @@
 	text-overflow: ellipsis;
 }
 
-/* The model slug is the longest label, so it yields space first. */
-.chatterbox-active {
+/* The button whose drawer is open, which is also how it gets closed. Written
+   against the bar because Obsidian's own button style outranks a lone class. */
+.chatterbox-bar button.chatterbox-active {
 	color: var(--text-normal);
-	background-color: var(--background-modifier-hover);
+	background-color: var(--background-modifier-active-hover);
+	box-shadow: 0 0 0 2px var(--interactive-accent);
+}
+
+/* A toggle that is off: what it controls is not on screen. */
+.chatterbox-bar button.chatterbox-off {
+	color: var(--text-faint);
 }
 
 .chatterbox-icon {
@@ -397,6 +414,24 @@
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m);
 	background-color: var(--background-secondary);
+}
+
+/* What is attached, with the button that adds more at its right. */
+.chatterbox-drawer-top {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--size-4-2);
+}
+
+.chatterbox-drawer-top > :first-child {
+	flex: 1;
+	min-width: 0;
+}
+
+.chatterbox-attach {
+	flex-shrink: 0;
+	padding: var(--size-4-1) var(--size-4-2);
+	cursor: pointer;
 }
 
 .chatterbox-drawer-empty {
@@ -446,10 +481,11 @@
 }
 
 /* The navigation stack floats in the bottom-right corner of the conversation,
-   right where this row ends. Stopping the row short of it keeps the two sets
-   of buttons from ever sharing a spot under a finger. The message text above
+   right where these rows end. While it is shown they stop short of it, so the
+   two sets of buttons never share a spot under a finger. The message text
    keeps its full width. */
-.chatterbox-message-area .chatterbox-message-actions {
+.chatterbox-has-nav .chatterbox-message-actions,
+.chatterbox-has-nav .chatterbox-editor-actions {
 	margin-right: calc(var(--size-4-8) + var(--size-4-1));
 }
 
@@ -525,28 +561,16 @@
 	overflow-wrap: break-word;
 }
 
-.chatterbox-editor-settings {
-	display: flex;
-	flex-direction: column;
-	gap: var(--size-4-2);
-	padding: var(--size-4-2);
-	border-radius: var(--radius-s);
-	background-color: var(--background-primary);
-}
-
 .chatterbox-editor-actions {
 	display: flex;
 	align-items: center;
+	justify-content: flex-end;
 	gap: var(--size-4-1);
 }
 
 .chatterbox-editor-actions button {
 	font-size: var(--font-ui-smaller);
 	cursor: pointer;
-}
-
-.chatterbox-editor-spacer {
-	flex: 1;
 }
 
 .chatterbox-active-file a {
@@ -567,6 +591,38 @@
 .chatterbox-model {
 	flex: 1;
 	min-width: 4em;
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+
+/* The name starts at the left when it fits. When it does not, the margin has
+   nothing to take up and it keeps to the right, losing its beginning. */
+.chatterbox-model-name {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	justify-content: flex-end;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.chatterbox-model-name > span {
+	flex-shrink: 0;
+	margin-right: auto;
+}
+
+.chatterbox-model select {
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	opacity: 0;
+	cursor: pointer;
+}
+
+.chatterbox-model:focus-within {
+	box-shadow: 0 0 0 2px var(--background-modifier-border-focus);
 }
 
 .chatterbox-parameters {
@@ -759,6 +815,18 @@
 	display: none;
 }
 
+/* Obsidian rounds phone buttons and inputs off completely, which turns the
+   small ones here into circles. */
+.is-mobile .chatterbox-panel {
+	--button-radius: var(--radius-l);
+	--input-radius: var(--radius-l);
+	--textarea-radius: var(--radius-l);
+}
+
+.is-mobile .chatterbox-nav-button {
+	border-radius: var(--radius-l);
+}
+
 .is-mobile .chatterbox-messages {
 	gap: var(--size-4-2);
 }
@@ -849,6 +917,54 @@
 }
 
 /*
+ * Newer Obsidian wraps the switcher in a bar at the bottom, beside a menu
+ * button, all taller and rounder than the panel's own controls. Directly under
+ * them it reads as one more row, so it takes their height, corners and spacing.
+ */
+.is-mobile
+	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-tab-bar {
+	--touch-size-l: var(--input-height);
+	--touch-radius-xs: var(--radius-l);
+	gap: var(--size-4-1);
+	margin: 0 var(--size-4-2);
+}
+
+.is-mobile
+	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-tab-bar
+	> .workspace-drawer-tab-options {
+	flex-direction: row;
+	align-items: center;
+	gap: var(--size-4-1);
+}
+
+.is-mobile
+	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-tab-bar
+	.workspace-drawer-tab-options
+	> .workspace-drawer-tab-select
+	.workspace-tab-header-inner {
+	height: 100%;
+	padding: 0 var(--size-4-3);
+	--icon-size: var(--icon-m);
+	--icon-stroke: var(--icon-m-stroke-width);
+}
+
+.is-mobile
+	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-tab-bar
+	.chatterbox-drawer-close {
+	align-items: center;
+	justify-content: center;
+	width: var(--touch-size-l);
+	height: var(--touch-size-l);
+	padding: 0;
+	border-radius: var(--touch-radius-xs);
+	background-color: var(--interactive-normal);
+}
+
+/*
  * .workspace-drawer-header is the row naming the active note with its word
  * count and sync state. Named "header" but rendered at the bottom of
  * .workspace-drawer-inner. It reports on a note that is not visible during a
@@ -906,6 +1022,8 @@
  */
 .is-mobile
 	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-active-tab-container
+	> .workspace-drawer-tab-options
 	.workspace-drawer-tab-options-list {
 	top: 100%;
 	bottom: auto;
@@ -923,6 +1041,10 @@
 	--icon-stroke: var(--icon-s-stroke-width);
 }
 
+.is-mobile .chatterbox-message-actions .chatterbox-money button {
+	padding: 0;
+}
+
 /*
  * The tab switcher is sized for a full-height sidebar. Shrunk here: padding on
  * both the header and its inner wrapper, since either can carry it, plus the
@@ -930,9 +1052,13 @@
  */
 .is-mobile
 	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-active-tab-container
+	> .workspace-drawer-tab-options
 	.workspace-drawer-tab-select,
 .is-mobile
 	.workspace-drawer:has(.workspace-leaf-content[data-type='chatterbox-panel'])
+	.workspace-drawer-active-tab-container
+	> .workspace-drawer-tab-options
 	.workspace-drawer-tab-select
 	.workspace-tab-header-inner {
 	padding: var(--size-4-1) var(--size-4-2);

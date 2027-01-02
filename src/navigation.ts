@@ -92,3 +92,20 @@ export function scrollToShow(
 	}
 	return null;
 }
+
+/** How far from the bottom of the conversation still counts as following it. */
+export const FOLLOW_SLACK = 64;
+
+/**
+ * Whether the view should go on following the end after a scroll. Only moving
+ * up and away from the end lets go of it. Content that grows leaves the view
+ * far from the end too, without the reader having moved at all.
+ */
+export function keepsFollowing(
+	following: boolean,
+	distanceFromEnd: number,
+	moved: number,
+): boolean {
+	if (distanceFromEnd < FOLLOW_SLACK) return true;
+	return following && moved >= 0;
+}

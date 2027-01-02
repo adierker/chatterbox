@@ -1,31 +1,48 @@
 import type { ContextState } from './useSession';
+import { Icon } from './Icon';
 
 /** Contents of the Context drawer: the attached notes and anything that left. */
-export function ContextDrawer({ context }: { context: ContextState }) {
+export function ContextDrawer({
+	context,
+	onAttach,
+}: {
+	context: ContextState;
+	onAttach: () => void;
+}) {
 	const { paths, missing, sent, unavailable, size } = context;
 
 	return (
 		<div className="chatterbox-drawer">
-			{paths.length === 0 ? (
-				<div className="chatterbox-drawer-empty">
-					Nothing attached. Drag a note in, press +, or type @ in the
-					composer.
-				</div>
-			) : (
-				<div className="chatterbox-pills">
-					{paths.map((path) => (
-						<Pill
-							key={path}
-							path={path}
-							missing={missing.includes(path)}
-							locked={sent.has(path)}
-							onRemove={() => {
-								context.remove(path);
-							}}
-						/>
-					))}
-				</div>
-			)}
+			<div className="chatterbox-drawer-top">
+				{paths.length === 0 ? (
+					<div className="chatterbox-drawer-empty">
+						Nothing attached. Drag a note in, press +, or type @ in the
+						composer.
+					</div>
+				) : (
+					<div className="chatterbox-pills">
+						{paths.map((path) => (
+							<Pill
+								key={path}
+								path={path}
+								missing={missing.includes(path)}
+								locked={sent.has(path)}
+								onRemove={() => {
+									context.remove(path);
+								}}
+							/>
+						))}
+					</div>
+				)}
+				<button
+					className="chatterbox-attach"
+					onClick={onAttach}
+					aria-label="Attach a note"
+					title="Attach a note"
+				>
+					<Icon name="plus" fallback="+" />
+				</button>
+			</div>
 
 			{unavailable.length > 0 && (
 				<div className="chatterbox-gone">

@@ -150,6 +150,14 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 		).open();
 	}, [plugin, context]);
 
+	// Kept in the settings, so it holds from one chat and session to the next.
+	// The redraw is what shows it: the panel reads settings as it renders.
+	const toggleNavigation = useCallback(() => {
+		plugin.settings.showNavigation = !plugin.settings.showNavigation;
+		view.refresh();
+		void plugin.saveSettings();
+	}, [plugin, view]);
+
 	const openHistory = useCallback(() => {
 		new HistoryModal(
 			plugin.app,
@@ -294,14 +302,13 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 			)}
 
 			<MessageList
-				plugin={plugin}
 				editingId={editingId}
 				onEditingChange={setEditingId}
 				messages={session.messages}
 				streamingId={session.streamingId}
 				balance={balance}
-				model={session.model}
-				parameters={session.parameters}
+				onEditorFocus={closeDrawers}
+				showNavigation={plugin.settings.showNavigation}
 				onRewind={session.rewind}
 				navRef={navRef}
 				findOpen={findOpen}
@@ -316,6 +323,7 @@ export function ChatPanel({ plugin, view }: ChatPanelProps) {
 				onDrawerChange={setDrawer}
 				onAttach={openPicker}
 				onHistory={openHistory}
+				onToggleNavigation={toggleNavigation}
 				disabled={streaming}
 			/>
 

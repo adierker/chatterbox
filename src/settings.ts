@@ -31,6 +31,8 @@ export interface ChatterboxSettings {
 	autoGenerateTitles: boolean;
 	/** Which keystroke sends; the other one inserts a newline (SPEC §6). */
 	sendShortcut: 'enter' | 'mod-enter';
+	/** Whether the buttons for moving around a chat are on screen. */
+	showNavigation: boolean;
 	/** Internal: the chat to restore when the panel reopens. */
 	lastActiveChat: string;
 	/** Starting parameters for a new chat (SPEC §4.6). */
@@ -53,6 +55,7 @@ export const DEFAULT_SETTINGS: ChatterboxSettings = {
 	chatFolder: 'Chatterbox',
 	autoGenerateTitles: false,
 	sendShortcut: 'enter',
+	showNavigation: false,
 	lastActiveChat: '',
 	// Top P is deliberately unset: unset means omitted, not defaulted.
 	defaultParameters: {

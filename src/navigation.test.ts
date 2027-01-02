@@ -4,6 +4,7 @@ import {
 	REVEAL_MARGIN,
 	STEP_PADDING,
 	findOccurrences,
+	keepsFollowing,
 	nextStop,
 	previousStop,
 	scrollToShow,
@@ -97,5 +98,23 @@ describe('scrollToShow', () => {
 		const to = scrollToShow(900, 1190, 400, 300);
 		assert.equal(to, 895);
 		assert.equal(scrollToShow(900, 1190, 895, 300), null);
+	});
+});
+
+describe('keepsFollowing', () => {
+	it('lets go when the reader moves up and away from the end', () => {
+		assert.equal(keepsFollowing(true, 300, -300), false);
+	});
+
+	it('holds on when the content grew and the view did not move', () => {
+		assert.equal(keepsFollowing(true, 300, 0), true);
+	});
+
+	it('takes hold again at the end', () => {
+		assert.equal(keepsFollowing(false, 10, 200), true);
+	});
+
+	it('does not take hold part of the way down', () => {
+		assert.equal(keepsFollowing(false, 300, 200), false);
 	});
 });

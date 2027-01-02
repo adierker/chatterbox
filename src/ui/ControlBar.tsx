@@ -14,6 +14,7 @@ interface ControlBarProps {
 	onDrawerChange: (drawer: Drawer) => void;
 	onAttach: () => void;
 	onHistory: () => void;
+	onToggleNavigation: () => void;
 	disabled: boolean;
 }
 
@@ -41,9 +42,11 @@ export function ControlBar({
 	onDrawerChange,
 	onAttach,
 	onHistory,
+	onToggleNavigation,
 	disabled,
 }: ControlBarProps) {
 	const { context } = session;
+	const { showNavigation } = plugin.settings;
 	const lastAttach = useRef(context.attachSeq);
 
 	// Opening the drawer confirms that a drag or a picked file landed. It keys
@@ -60,14 +63,13 @@ export function ControlBar({
 		onDrawerChange(drawer === next ? null : next);
 	};
 
-	const contextLabel =
-		context.paths.length === 0
-			? 'Context'
-			: `${String(context.paths.length)} note${context.paths.length === 1 ? '' : 's'}`;
+	const attached = context.paths.length;
 
 	return (
 		<div className="chatterbox-controls">
-			{drawer === 'context' && <ContextDrawer context={context} />}
+			{drawer === 'context' && (
+				<ContextDrawer context={context} onAttach={onAttach} />
+			)}
 
 			{drawer === 'parameters' && (
 				<div className="chatterbox-drawer">
@@ -86,11 +88,15 @@ export function ControlBar({
 
 			<div className="chatterbox-bar">
 				<button
-					onClick={onAttach}
-					aria-label="Attach a note"
-					title="Attach a note"
+					onClick={session.newChat}
+					disabled={
+						session.messages.length === 0 &&
+						context.paths.length === 0
+					}
+					aria-label="New chat"
+					title="New chat"
 				>
-					<Icon name="plus" fallback="+" />
+					<Icon name="file-plus" fallback="✎" />
 				</button>
 
 				<button
@@ -99,9 +105,11 @@ export function ControlBar({
 						toggle('context');
 					}}
 					aria-expanded={drawer === 'context'}
+					aria-label={`Attached notes: ${String(attached)}`}
 					title="Attached notes"
 				>
-					{contextLabel}
+					<Icon name="paperclip" fallback="@" />
+					{attached > 0 && attached}
 					{context.missing.length > 0 && (
 						<span
 							className="chatterbox-warning-dot"
@@ -112,21 +120,31 @@ export function ControlBar({
 					)}
 				</button>
 
-				<select
-					className="dropdown chatterbox-model"
-					value={session.model}
-					disabled={disabled}
+				{/* The dropdown lies unseen over a label of its own, because a
+				    browser cuts a long choice off at the end, and the end of a
+				    model's name is the part that tells versions apart. */}
+				<div
+					className={`dropdown chatterbox-model${disabled ? ' mod-disabled' : ''}`}
 					title={session.model}
-					onChange={(event) => {
-						session.setModel(event.target.value);
-					}}
 				>
-					{plugin.settings.models.map((model) => (
-						<option key={model} value={model}>
-							{model}
-						</option>
-					))}
-				</select>
+					<span className="chatterbox-model-name">
+						<span>{session.model}</span>
+					</span>
+					<select
+						aria-label="Model"
+						value={session.model}
+						disabled={disabled}
+						onChange={(event) => {
+							session.setModel(event.target.value);
+						}}
+					>
+						{plugin.settings.models.map((model) => (
+							<option key={model} value={model}>
+								{model}
+							</option>
+						))}
+					</select>
+				</div>
 
 				<button
 					className={`chatterbox-tab${drawer === 'parameters' ? ' chatterbox-active' : ''}`}
@@ -148,15 +166,17 @@ export function ControlBar({
 				</button>
 
 				<button
-					onClick={session.newChat}
-					disabled={
-						session.messages.length === 0 &&
-						context.paths.length === 0
+					className={showNavigation ? '' : 'chatterbox-off'}
+					onClick={onToggleNavigation}
+					aria-pressed={showNavigation}
+					aria-label="Navigation buttons"
+					title={
+						showNavigation
+							? 'Hide the navigation buttons'
+							: 'Show the navigation buttons'
 					}
-					aria-label="New chat"
-					title="New chat"
 				>
-					<Icon name="file-plus" fallback="✎" />
+					<Icon name="arrow-up-down" fallback="↕" />
 				</button>
 			</div>
 		</div>
